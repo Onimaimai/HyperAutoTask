@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
 }
@@ -5,11 +7,11 @@ plugins {
 // 签名：优先读项目根目录 signing.properties，其次读环境变量（CI 注入）；两者都没有时不创建 release 配置，
 // buildTypes 里会回退到 debug 签名。PR 构建拿不到 secrets，自然就是 debug 签名，不会泄露密钥。
 //
-// 注意：Properties 的解析必须放在 android {} 块之外——块内 `java` 会被 Kotlin DSL 解析为
-// AGP 的 JavaPluginExtension 而不是 java 包，导致 java.util.Properties 无法引用。
+// 注意：必须用顶部 import 引入 Properties。应用 Android 插件后，脚本里的 `java` 会被解析为
+// JavaPluginExtension（AGP 的 DSL 扩展），写成 java.util.Properties 会报 Unresolved reference 'util'。
 val signingPropsFile = rootProject.file("signing.properties")
 val signingProps: Map<String, String> = if (signingPropsFile.exists()) {
-    val props = java.util.Properties().apply { signingPropsFile.inputStream().use { load(it) } }
+    val props = Properties().apply { signingPropsFile.inputStream().use { load(it) } }
     props.stringPropertyNames().associateWith { props.getProperty(it) }
 } else {
     emptyMap()
@@ -68,16 +70,19 @@ android {
                 enableV3Signing = true
                 enableV4Signing = true
             }
-        } else if (envSigning["SIGNING_STORE_FILE"]?.isNotBlank() == true) {
-            create("release") {
-                storeFile = file(envSigning["SIGNING_STORE_FILE"])
-                storePassword = envSigning["SIGNING_STORE_PASSWORD"]
-                keyAlias = envSigning["SIGNING_KEY_ALIAS"]
-                keyPassword = envSigning["SIGNING_KEY_PASSWORD"]
-                enableV1Signing = true
-                enableV2Signing = true
-                enableV3Signing = true
-                enableV4Signing = true
+        } else {
+            val envFile = envSigning["SIGNING_STORE_FILE"]?.takeIf { it.isNotBlank() }
+            if (envFile != null) {
+                create("release") {
+                    storeFile = file(envFile)
+                    storePassword = envSigning["SIGNING_STORE_PASSWORD"]
+                    keyAlias = envSigning["SIGNING_KEY_ALIAS"]
+                    keyPassword = envSigning["SIGNING_KEY_PASSWORD"]
+                    enableV1Signing = true
+                    enableV2Signing = true
+                    enableV3Signing = true
+                    enableV4Signing = true
+                }
             }
         }
     }
