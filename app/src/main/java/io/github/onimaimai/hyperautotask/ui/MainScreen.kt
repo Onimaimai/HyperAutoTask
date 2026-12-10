@@ -183,7 +183,7 @@ fun MainScreen() {
 
                 item {
                     SmallTitle(text = "关于", modifier = Modifier.padding(top = 12.dp))
-                    Card(modifier = Modifier.padding(bottom = 8.dp)) {
+                    Card(modifier = Modifier.padding(bottom = 8.dp), insideMargin = PaddingValues(16.dp)) {
                         BasicComponent(
                             title = "版本",
                             summary = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · GPL-3.0",
@@ -298,7 +298,7 @@ private fun StatusCard(state: DashboardState) {
         else -> "尚未加载到安全服务进程中"
     }
 
-    Card(modifier = Modifier.padding(top = 4.dp)) {
+    Card(modifier = Modifier.padding(top = 4.dp), insideMargin = PaddingValues(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconBox(
                 icon = Icons.Rounded.Extension,
@@ -353,7 +353,7 @@ private fun InfoRow(label: String, value: String, last: Boolean = false) {
 @Composable
 private fun InactiveGuideCard(onRestartRequest: () -> Unit) {
     val colors = MiuixTheme.colorScheme
-    Card(modifier = Modifier.padding(top = 12.dp)) {
+    Card(modifier = Modifier.padding(top = 12.dp), insideMargin = PaddingValues(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconBox(icon = Icons.Rounded.ErrorOutline, container = colors.errorContainer, content = colors.onErrorContainer, size = 36)
             Spacer(modifier = Modifier.width(12.dp))
@@ -398,7 +398,7 @@ private fun GuideStep(index: Int, text: String) {
 @Composable
 private fun WarningCard(text: String) {
     val colors = MiuixTheme.colorScheme
-    Card(modifier = Modifier.padding(top = 12.dp), colors = CardDefaults.defaultColors(color = colors.errorContainer, contentColor = colors.onErrorContainer)) {
+    Card(modifier = Modifier.padding(top = 12.dp), insideMargin = PaddingValues(16.dp), colors = CardDefaults.defaultColors(color = colors.errorContainer, contentColor = colors.onErrorContainer)) {
         Text(text = text, fontSize = MiuixTheme.textStyles.body2.fontSize, color = colors.onErrorContainer)
     }
 }
