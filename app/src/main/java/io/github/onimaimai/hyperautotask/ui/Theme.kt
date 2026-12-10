@@ -15,10 +15,11 @@ import top.yukonga.miuix.kmp.theme.platformDynamicColors
 @Composable
 fun HyperAutoTaskTheme(content: @Composable () -> Unit) {
     val isDark = isSystemInDarkTheme()
-    val controller = remember(isDark) {
+    val keyColor = platformDynamicColors(isDark).primary
+    val controller = remember(isDark, keyColor) {
         ThemeController(
             colorSchemeMode = if (isDark) ColorSchemeMode.MonetDark else ColorSchemeMode.MonetLight,
-            keyColor = platformDynamicColors(isDark).primary,
+            keyColor = keyColor,
             colorSpec = ThemeColorSpec.Spec2025,
             isDark = isDark,
         )

@@ -24,7 +24,7 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FactCheck
-import androidx.compose.material.icons.rounded.GitHub
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Route
@@ -146,7 +146,7 @@ fun MainScreen() {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Button(
-                            onClick = openHost,
+                            onClick = { openHost() },
                             modifier = Modifier.weight(1f),
                         ) { Text(text = "打开自动任务", fontSize = 14.sp) }
                         Button(
@@ -189,17 +189,17 @@ fun MainScreen() {
                             summary = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · GPL-3.0",
                             endActions = {
                                 Icon(
-                                    imageVector = Icons.Rounded.GitHub,
+                                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                                     contentDescription = null,
                                     tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
                                 )
                             },
-                            onClick = openRepo,
+                            onClick = { openRepo() },
                         )
                         HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                        ArrowPreference(title = "开源仓库", summary = REPO_URL.removePrefix("https://"), onClick = openRepo)
+                        ArrowPreference(title = "开源仓库", summary = REPO_URL.removePrefix("https://"), onClick = { openRepo() })
                         HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                        BasicComponent(title = "作用域", summary = HostInfo.SECURITY_CENTER, onClick = openHost)
+                        BasicComponent(title = "作用域", summary = HostInfo.SECURITY_CENTER, onClick = { openHost() })
                         HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                         BasicComponent(
                             title = "记录文件",
