@@ -5,6 +5,7 @@ import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import io.github.onimaimai.hyperautotask.R
 import io.github.onimaimai.hyperautotask.hook.autotask.TraceStore
 import io.github.onimaimai.hyperautotask.util.HostPaths
 import io.github.onimaimai.hyperautotask.util.RootShell

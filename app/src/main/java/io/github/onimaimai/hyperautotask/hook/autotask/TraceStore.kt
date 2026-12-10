@@ -1,6 +1,7 @@
 package io.github.onimaimai.hyperautotask.hook.autotask
 
 import io.github.onimaimai.hyperautotask.util.HostPaths
+import io.github.onimaimai.hyperautotask.util.XposedLog
 import org.json.JSONObject
 import java.io.File
 
@@ -10,13 +11,16 @@ import java.io.File
  * 为什么写宿主目录：宿主以 system_app 域运行，实测无法写 /data/local/tmp（DAC 拒绝），
  * 也无法写模块私有目录；而宿主自己的 files/debug_log 目录是它本来就在写的位置
  * （宿主自带的 PersistentLogger 把 task_flow.log 写在这里，已实测存在）。
- * 模块 App 在 root 环境下读取该文件。
+ * 模块 App 在 root 环境下通过 [RootShell] 读取该文件。
  */
 object TraceStore {
     private const val FILE_NAME = "hyperautotask_trace.jsonl"
     private const val MAX_LINES = 2000
 
     data class Event(val type: String, val detail: String, val time: Long = System.currentTimeMillis())
+
+    /** 追踪文件的位置（宿主侧写入、App 侧读取共用）。 */
+    fun hostTraceFile(): File = File(HostPaths.hostDebugLogDir(), FILE_NAME)
 
     private val dir: File? by lazy {
         runCatching {
@@ -29,6 +33,7 @@ object TraceStore {
         }.getOrNull()
     }
 
+    /** 宿主进程侧调用：追加一条事件。 */
     fun record(event: Event) {
         val d = dir ?: return
         runCatching {
@@ -43,16 +48,12 @@ object TraceStore {
                 )
                 trimIfNeeded(file)
             }
-        }.onFailure { io.github.onimaimai.hyperautotask.util.XposedLog.w("trace write failed: ${it.message}") }
+        }.onFailure { XposedLog.w("trace write failed: ${it.message}") }
     }
 
     private fun trimIfNeeded(file: File) {
         val lines = file.readLines()
         if (lines.size <= MAX_LINES) return
         file.writeText(lines.takeLast(MAX_LINES / 2).joinToString("\n", postfix = "\n"))
-    }
-
-    companion object {
-        fun hostTraceFile(): File = File(HostPaths.hostDebugLogDir(), FILE_NAME)
     }
 }
