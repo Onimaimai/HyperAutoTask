@@ -82,8 +82,8 @@ android {
                 create("release") {
                     storeFile = file(envFile)
                     storePassword = envSigning["SIGNING_STORE_PASSWORD"]
-                    keyAlias = envSigning["KEY_ALIAS"].ifBlank { envSigning["SIGNING_KEY_ALIAS"] }
-                    keyPassword = envSigning["KEY_PASSWORD"].ifBlank { envSigning["SIGNING_KEY_PASSWORD"] }
+                    keyAlias = envSigning["SIGNING_KEY_ALIAS"]
+                    keyPassword = envSigning["SIGNING_KEY_PASSWORD"]
                     enableV1Signing = true
                     enableV2Signing = true
                     enableV3Signing = true
