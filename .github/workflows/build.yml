@@ -51,7 +51,11 @@ jobs:
           EOF
 
       - name: Install Android SDK platform 37
-        run: sdkmanager --channel=3 "platforms;android-37.0"
+        run: |
+          SDKMANAGER="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKMANAGER" ] || SDKMANAGER=sdkmanager
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" --channel=3 "platforms;android-37.0"
 
       - name: Build release APK
         run: ./gradlew assembleRelease --no-daemon
