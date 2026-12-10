@@ -56,6 +56,8 @@ android {
         resources {
             excludes += setOf("META-INF/LICENSE*", "META-INF/*.version", "kotlin-tooling-metadata.json")
         }
+        // Xposed 模块声明文件（module.prop / scope.list）位于 META-INF/xposed/，必须保留
+        merges += setOf("META-INF/xposed/*")
     }
 
     signingConfigs {
