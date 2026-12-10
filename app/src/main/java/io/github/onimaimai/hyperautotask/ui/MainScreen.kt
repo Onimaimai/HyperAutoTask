@@ -56,6 +56,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -148,6 +149,7 @@ fun MainScreen() {
                         Button(
                             onClick = { openHost() },
                             modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColorsPrimary(),
                         ) { Text(text = "打开自动任务", fontSize = 14.sp) }
                         Button(
                             onClick = { refreshing = true; reload() },
@@ -222,6 +224,7 @@ fun MainScreen() {
             Spacer(modifier = Modifier.width(8.dp))
             TextButton(
                 text = "清空",
+                colors = ButtonDefaults.textButtonColorsPrimary(),
                 onClick = {
                     showClearDialog = false
                     scope.launch {
@@ -245,6 +248,7 @@ fun MainScreen() {
             Spacer(modifier = Modifier.width(8.dp))
             TextButton(
                 text = "重启",
+                colors = ButtonDefaults.textButtonColorsPrimary(),
                 onClick = {
                     showRestartDialog = false
                     scope.launch {
@@ -369,7 +373,7 @@ private fun InactiveGuideCard(onRestartRequest: () -> Unit) {
         GuideStep(index = 2, text = "在模块作用域中勾选「安全服务」")
         GuideStep(index = 3, text = "重启安全服务，或直接重启手机")
         Spacer(modifier = Modifier.height(8.dp))
-        Button(onClick = onRestartRequest, modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = onRestartRequest, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) {
             Icon(imageVector = Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(6.dp))
             Text(text = "重启安全服务", fontSize = 14.sp)
