@@ -4,7 +4,22 @@ plugins {
 
 // 签名：优先读项目根目录 signing.properties，其次读环境变量（CI 注入）；两者都没有时不创建 release 配置，
 // buildTypes 里会回退到 debug 签名。PR 构建拿不到 secrets，自然就是 debug 签名，不会泄露密钥。
+//
+// 注意：Properties 的解析必须放在 android {} 块之外——块内 `java` 会被 Kotlin DSL 解析为
+// AGP 的 JavaPluginExtension 而不是 java 包，导致 java.util.Properties 无法引用。
 val signingPropsFile = rootProject.file("signing.properties")
+val signingProps: Map<String, String> = if (signingPropsFile.exists()) {
+    val props = java.util.Properties().apply { signingPropsFile.inputStream().use { load(it) } }
+    props.stringPropertyNames().associateWith { props.getProperty(it) }
+} else {
+    emptyMap()
+}
+val envSigning: Map<String, String> = listOf(
+    "SIGNING_STORE_FILE" to "storeFile",
+    "SIGNING_STORE_PASSWORD" to "storePassword",
+    "SIGNING_KEY_ALIAS" to "keyAlias",
+    "SIGNING_KEY_PASSWORD" to "keyPassword",
+).associate { (env, _) -> env to (System.getenv(env) ?: "") }
 
 android {
     namespace = "io.github.onimaimai.hyperautotask"
@@ -42,24 +57,23 @@ android {
     }
 
     signingConfigs {
-        if (signingPropsFile.exists()) {
+        if (signingProps.isNotEmpty()) {
             create("release") {
-                val p = java.util.Properties().apply { signingPropsFile.inputStream().use { load(it) } }
-                storeFile = p.getProperty("storeFile")?.let { rootProject.file(it) }
-                storePassword = p.getProperty("storePassword")
-                keyAlias = p.getProperty("keyAlias")
-                keyPassword = p.getProperty("keyPassword")
+                storeFile = signingProps["storeFile"]?.takeIf { it.isNotBlank() }?.let { rootProject.file(it) }
+                storePassword = signingProps["storePassword"]
+                keyAlias = signingProps["keyAlias"]
+                keyPassword = signingProps["keyPassword"]
                 enableV1Signing = true
                 enableV2Signing = true
                 enableV3Signing = true
                 enableV4Signing = true
             }
-        } else if (System.getenv("SIGNING_STORE_FILE") != null) {
+        } else if (envSigning["SIGNING_STORE_FILE"]?.isNotBlank() == true) {
             create("release") {
-                storeFile = file(System.getenv("SIGNING_STORE_FILE"))
-                storePassword = System.getenv("SIGNING_STORE_PASSWORD")
-                keyAlias = System.getenv("SIGNING_KEY_ALIAS")
-                keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+                storeFile = file(envSigning["SIGNING_STORE_FILE"])
+                storePassword = envSigning["SIGNING_STORE_PASSWORD"]
+                keyAlias = envSigning["SIGNING_KEY_ALIAS"]
+                keyPassword = envSigning["SIGNING_KEY_PASSWORD"]
                 enableV1Signing = true
                 enableV2Signing = true
                 enableV3Signing = true

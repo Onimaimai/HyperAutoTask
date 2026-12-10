@@ -15,11 +15,11 @@ class HyperAutoTaskModule : IXposedHookLoadPackage {
     override fun handleLoadPackage(lpparam: LoadPackageParam) {
         if (lpparam.packageName != HostInfo.SECURITY_CENTER) return
 
-        val process = currentProcessName()
         // 自动任务引擎跑在 :remote 进程，UI 进程不做任何 hook
+        val process = currentProcessName()
         if (process != HostInfo.PROCESS_REMOTE) return
 
-        val versionCode = hostVersionCode(lpparam)
+        val versionCode = hostVersionCode()
         XposedLog.i("loaded into ${lpparam.packageName} process=$process hostVersionCode=$versionCode")
         ModuleStatus.markActive(versionCode)
 
@@ -42,10 +42,9 @@ class HyperAutoTaskModule : IXposedHookLoadPackage {
         }
     }
 
-    private fun hostVersionCode(lpparam: LoadPackageParam): Long = runCatching {
-        val info = lpparam.appInfo ?: return@runCatching 0L
-        val pm = info.javaClass.getMethod("getPackageManager").invoke(info) as android.content.pm.PackageManager
-        pm.getPackageInfo(lpparam.packageName, 0).longVersionCode
+    private fun hostVersionCode(): Long = runCatching {
+        val ctx = android.app.AndroidAppHelper.currentApplication() ?: return@runCatching 0L
+        ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode
     }.getOrDefault(0L)
 
     private fun currentProcessName(): String = runCatching {

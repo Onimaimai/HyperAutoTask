@@ -54,24 +54,5 @@ object TraceStore {
 
     companion object {
         fun hostTraceFile(): File = File(HostPaths.hostDebugLogDir(), FILE_NAME)
-
-        /** 供模块 App 调用：读取最近事件（最新在前）。需 root。 */
-        fun loadRecent(limit: Int = 200): List<Event> {
-            val file = hostTraceFile()
-            if (!file.exists()) return emptyList()
-            return runCatching {
-                file.readLines().asReversed().mapNotNull { line ->
-                    runCatching {
-                        val o = JSONObject(line)
-                        Event(o.optString("type"), o.optString("detail"), o.optLong("t"))
-                    }.getOrNull()
-                }.take(limit)
-            }.getOrDefault(emptyList())
-        }
-
-        /** 供模块 App 调用：清空。需 root。 */
-        fun clear() {
-            runCatching { hostTraceFile().delete() }
-        }
     }
 }
