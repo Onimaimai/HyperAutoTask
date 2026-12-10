@@ -1,0 +1,24 @@
+package io.github.onimaimai.hyperautotask.util
+
+/**
+ * 宿主版本信息。自动任务模块在安全服务里随系统更新频繁变动，
+ * 所有 hook 在安装前都应核对版本，避免把旧版 hook 打到新宿主上。
+ */
+object HostInfo {
+    const val SECURITY_CENTER = "com.miui.securitycenter"
+
+    /** 自动任务引擎所在进程（AndroidManifest 中 provider/receiver 声明的 process）。 */
+    const val PROCESS_REMOTE = "com.miui.securitycenter.remote"
+
+    /** 新版自动任务引擎 NewAutoTaskManager。 */
+    const val ENGINE_CLASS = "h6.m"
+
+    /** 新版自动任务数据库帮助类 NewAutoTaskDBHelper。 */
+    const val DB_HELPER_CLASS = "h6.c"
+
+    /** 任务实体类。 */
+    const val TASK_BEAN_CLASS = "com.miui.autotask.bean.r"
+
+    /** 已在静态分析中确认可用的最低宿主版本（含）。 */
+    const val MIN_HOST_VERSION_CODE = 40001365L
+}

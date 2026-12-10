@@ -1,0 +1,16 @@
+name: 功能建议
+description: 希望自动任务增加或改进的能力
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景
+      description: 你想实现什么，目前卡在哪里
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议的实现方式
+      description: 可选。如知道对应的安全服务内部类/方法，欢迎一并写出

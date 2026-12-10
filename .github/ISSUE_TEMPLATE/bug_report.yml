@@ -1,0 +1,40 @@
+name: 问题反馈
+description: 模块不工作、宿主崩溃或行为异常
+labels: ["bug"]
+body:
+  - type: input
+    id: device
+    attributes:
+      label: 手机型号
+    validations:
+      required: true
+  - type: input
+    id: hyperos
+    attributes:
+      label: HyperOS 版本
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: 安全服务版本
+      description: 设置 → 应用管理 → 安全服务
+    validations:
+      required: true
+  - type: input
+    id: module
+    attributes:
+      label: 模块版本
+    validations:
+      required: true
+  - type: textarea
+    id: desc
+    attributes:
+      label: 问题描述与复现步骤
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志
+      description: 模块界面的执行记录截图，或 LSPosed 日志中 [HyperAutoTask] 相关行

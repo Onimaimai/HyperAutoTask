@@ -1,0 +1,18 @@
+[versions]
+agp = "9.5.3"
+kotlin = "2.4.20"
+xposedApi = "82"
+
+[libraries]
+xposed-api = { module = "de.robv.android.xposed:api", version.ref = "xposedApi" }
+androidx-core = { module = "androidx.core:core-ktx", version = "1.13.1" }
+androidx-appcompat = { module = "androidx.appcompat:appcompat", version = "1.7.0" }
+material = { module = "com.google.android.material:material", version = "1.12.0" }
+gson = { module = "com.google.code.gson:gson", version = "2.11.0" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+
+[bundles]
+ui = ["androidx-core", "androidx-appcompat", "material"]
