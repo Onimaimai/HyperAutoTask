@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 模块默认作用域：仅安全服务（自动任务引擎所在） -->
+    <string-array name="xposed_scope">
+        <item>com.miui.securitycenter</item>
+    </string-array>
+</resources>

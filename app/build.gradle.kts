@@ -2,6 +2,8 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
+    // AGP 9 不再接受 kotlin-android 插件，但 Compose 仍需显式应用编译插件
+    alias(libs.plugins.kotlin.compose)
 }
 
 // 签名：优先读项目根目录 signing.properties，其次读环境变量（CI 注入）；两者都没有时不创建 release 配置，
@@ -25,17 +27,19 @@ val envSigning: Map<String, String> = listOf(
 
 android {
     namespace = "io.github.onimaimai.hyperautotask"
-    compileSdk = 36
+    // Compose 1.12 / Miuix 0.9.4 的 AAR 元数据要求 compileSdk >= 37
+    compileSdk = 37
     defaultConfig {
         applicationId = "io.github.onimaimai.hyperautotask"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
     }
 
     buildFeatures {
         buildConfig = true
+        compose = true
     }
 
     buildTypes {
@@ -56,7 +60,7 @@ android {
         resources {
             excludes += setOf("META-INF/LICENSE*", "META-INF/*.version", "kotlin-tooling-metadata.json")
         }
-        // Xposed 模块声明文件（module.prop / scope.list）位于 META-INF/xposed/，必须保留
+        // Xposed 模块声明文件（module.prop / scope.list / java_init.list）位于 META-INF/xposed/，必须保留
         merges += setOf("META-INF/xposed/*")
     }
 
@@ -78,8 +82,8 @@ android {
                 create("release") {
                     storeFile = file(envFile)
                     storePassword = envSigning["SIGNING_STORE_PASSWORD"]
-                    keyAlias = envSigning["SIGNING_KEY_ALIAS"]
-                    keyPassword = envSigning["SIGNING_KEY_PASSWORD"]
+                    keyAlias = envSigning["KEY_ALIAS"].ifBlank { envSigning["SIGNING_KEY_ALIAS"] }
+                    keyPassword = envSigning["KEY_PASSWORD"].ifBlank { envSigning["SIGNING_KEY_PASSWORD"] }
                     enableV1Signing = true
                     enableV2Signing = true
                     enableV3Signing = true
@@ -92,6 +96,11 @@ android {
 
 dependencies {
     compileOnly(libs.xposed.api)
-    implementation(libs.bundles.ui)
+
+    implementation(libs.miuix.ui)
+    implementation(libs.miuix.preference)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.material.icons.extended)
     implementation(libs.gson)
 }

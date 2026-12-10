@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">HyperAutoTask</string>
+    <string name="xposed_description">记录并追踪 HyperOS 安全服务「自动任务」的执行与状态变化</string>
     <string name="action_refresh">Refresh</string>
     <string name="action_clear">Clear</string>
     <string name="action_open_host">Open Auto Task</string>

@@ -8,6 +8,20 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.HyperAutoTask">
 
+        <!-- LSPosed 依靠以下 meta-data 把本应用识别为 Xposed 模块；缺少时模块列表里不会出现 -->
+        <meta-data
+            android:name="xposedmodule"
+            android:value="true" />
+        <meta-data
+            android:name="xposeddescription"
+            android:value="@string/xposed_description" />
+        <meta-data
+            android:name="xposedminversion"
+            android:value="93" />
+        <meta-data
+            android:name="xposedscope"
+            android:resource="@array/xposed_scope" />
+
         <activity
             android:name=".ui.MainActivity"
             android:exported="true">

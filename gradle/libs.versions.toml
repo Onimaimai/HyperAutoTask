@@ -1,16 +1,24 @@
 [versions]
 agp = "9.5.3"
+# Miuix 0.9.4 以 Kotlin 2.4.20 发布，Compose 编译插件必须与之同版本
+kotlin = "2.4.20"
 xposedApi = "82"
+miuix = "0.9.4"
+activityCompose = "1.13.0"
+lifecycle = "2.11.0"
+materialIcons = "1.7.8"
+gson = "2.11.0"
 
 [libraries]
+kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 xposed-api = { module = "de.robv.android.xposed:api", version.ref = "xposedApi" }
-androidx-core = { module = "androidx.core:core-ktx", version = "1.13.1" }
-androidx-appcompat = { module = "androidx.appcompat:appcompat", version = "1.7.0" }
-material = { module = "com.google.android.material:material", version = "1.12.0" }
-gson = { module = "com.google.code.gson:gson", version = "2.11.0" }
+miuix-ui = { module = "top.yukonga.miuix.kmp:miuix-ui-android", version.ref = "miuix" }
+miuix-preference = { module = "top.yukonga.miuix.kmp:miuix-preference-android", version.ref = "miuix" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
+androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
+material-icons-extended = { module = "androidx.compose.material:material-icons-extended", version.ref = "materialIcons" }
+gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
-
-[bundles]
-ui = ["androidx-core", "androidx-appcompat", "material"]
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

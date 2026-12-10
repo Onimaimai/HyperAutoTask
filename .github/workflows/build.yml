@@ -50,6 +50,9 @@ jobs:
           keyPassword=$KEY_PASSWORD
           EOF
 
+      - name: Install Android SDK platform 37
+        run: sdkmanager --channel=3 "platforms;android-37.0"
+
       - name: Build release APK
         run: ./gradlew assembleRelease --no-daemon
 

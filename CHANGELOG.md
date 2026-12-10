@@ -2,6 +2,15 @@
 
 本文件记录每个版本的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.1.0] - 2026-12-11
+
+### Fixed
+- 模块未被 LSPosed 识别：补齐 `xposedmodule` / `xposeddescription` / `xposedminversion` / `xposedscope` meta-data 与默认作用域数组，并加入 `META-INF/xposed/java_init.list`。
+
+### Changed
+- 界面使用 Miuix 重写：Monet 取色、折叠大标题、下拉刷新、模块状态卡、未激活引导、执行记录卡片与关于页。
+- 编译链切换到 Kotlin 2.4.20 + Compose，compileSdk 37。
+
 ## [Unreleased]
 
 ### Planned
