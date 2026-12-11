@@ -590,31 +590,37 @@ object UiEnhanceHook {
     }
 
     private fun prettyTraceLine(detail0: String, time: Long): String {
-        val detail = detail0
-        val type = when {
-            detail.startsWith("[EXECUTED]") -> "execute"
-            detail.startsWith("[CHECK]") -> "check"
-            detail.startsWith("uuid=") && detail.contains(" | 执行「") -> "run"
-            detail.startsWith("uuid=") && detail.contains(" | 手动运行「") -> "manual"
-            else -> "flow"
+        val timeText = runCatching { DateFormat.format("MM-dd HH:mm:ss", time).toString() }.getOrDefault("")
+        // 本模块自己写的记录：uuid=… | 执行「x」 / uuid=… | 手动运行「x」
+        Regex("^uuid=[0-9a-fA-F-]{36} \\| (.*)$").find(detail0)?.let { m ->
+            return "[$timeText] ${m.groupValues[1]}"
         }
-        val label = when (type) {
-            "run" -> "执行"
-            "manual" -> "手动运行"
-            "execute" -> "动作"
-            "check" -> "条件检查"
-            "state" -> "状态"
-            else -> type
+        // 宿主动作行：[EXECUTED] StartActivityResultItem pkg=… delay=…
+        if (detail0.startsWith("[EXECUTED] ")) {
+            val rest = detail0.removePrefix("[EXECUTED] ")
+            val kind = rest.substringBefore(' ')
+            val pkg = Regex("pkg=([^ ]+)").find(rest)?.groupValues?.get(1)
+            val target = pkg?.let { " → $it" } ?: ""
+            return "[$timeText] 执行动作：${actionLabel(kind)}$target"
         }
-        val timeText = runCatching {
-            DateFormat.format("MM-dd HH:mm:ss", time).toString()
-        }.getOrDefault("")
-        val text = detail
-            .replace(Regex("^\\[CHECK] "), "")
-            .replace(Regex("^\\[EXECUTED] "), "")
-            .replace(Regex("uuid=[0-9a-f-]{36} "), "")
-            .replace(" | ", "：")
-        return "[$timeText] $label：$text"
+        // 宿主条件行：[CHECK] uuid=… class=X met=true | 条件描述 | 任务名
+        if (detail0.startsWith("[CHECK] ")) {
+            val met = Regex("met=(true|false)").find(detail0)?.groupValues?.get(1)
+            val parts = detail0.substringAfter(" | ").split(" | ")
+            val cond = parts.getOrNull(0) ?: ""
+            val result = when (met) { "true" -> "条件满足"; "false" -> "条件未满足"; else -> "条件检查" }
+            return "[$timeText] $result：$cond"
+        }
+        return "[$timeText] $detail0"
+    }
+
+    /** 把宿主的动作类名翻译成用户看得懂的说法。 */
+    private fun actionLabel(kind: String): String = when {
+        kind.startsWith("StartActivity") -> "打开应用"
+        kind.startsWith("StartService") -> "启动服务"
+        kind.startsWith("Broadcast") -> "发送广播"
+        kind.startsWith("Open") -> "打开"
+        else -> kind
     }
 
     private fun showDialog(activity: android.app.Activity, title: String, message: String) {
