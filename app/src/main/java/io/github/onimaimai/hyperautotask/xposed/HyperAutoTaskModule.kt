@@ -10,6 +10,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam
 import io.github.onimaimai.hyperautotask.hook.autotask.CommandChannel
 import io.github.onimaimai.hyperautotask.hook.autotask.ExecutionTraceHook
 import io.github.onimaimai.hyperautotask.hook.autotask.TaskStateHook
+import io.github.onimaimai.hyperautotask.hook.autotask.UiEnhanceHook
 import io.github.onimaimai.hyperautotask.util.HostInfo
 import io.github.onimaimai.hyperautotask.util.ModuleStatus
 import io.github.onimaimai.hyperautotask.util.XposedLog
@@ -26,8 +27,9 @@ class HyperAutoTaskModule : IXposedHookLoadPackage {
     override fun handleLoadPackage(lpparam: LoadPackageParam) {
         if (lpparam.packageName != HostInfo.SECURITY_CENTER) return
 
-        // 自动任务引擎跑在 :remote 进程，UI 进程不做任何 hook
-        if (currentProcessName() != HostInfo.PROCESS_REMOTE) return
+        // 自动任务引擎跑在 :remote 进程（运行/启停/日志），页面增强挂在主进程（自动任务页面所在进程）
+        val process = currentProcessName()
+        if (process != HostInfo.PROCESS_REMOTE && process != HostInfo.SECURITY_CENTER) return
 
         XposedHelpers.findAndHookMethod(
             Application::class.java, "attach", Context::class.java,
@@ -44,7 +46,8 @@ class HyperAutoTaskModule : IXposedHookLoadPackage {
 
     private fun init(ctx: Context) {
         val versionCode = hostVersionCode(ctx)
-        XposedLog.i("loaded into ${ctx.packageName} process=${currentProcessName()} hostVersionCode=$versionCode")
+        val process = currentProcessName()
+        XposedLog.i("loaded into ${ctx.packageName} process=$process hostVersionCode=$versionCode")
         ModuleStatus.markActive(ctx, versionCode)
 
         if (versionCode < HostInfo.MIN_HOST_VERSION_CODE) {
@@ -54,12 +57,20 @@ class HyperAutoTaskModule : IXposedHookLoadPackage {
 
         // 宿主安装包里的类名是加密的，真正的方法表在运行时才还原，attach 阶段还查不到目标类。
         // 因此不在固定时机安装，而是监听类加载：目标类第一次被加载出来时立即挂钩。
-        installWhenLoaded(
-            HostInfo.LOGGER_CLASS to { cls: Class<*> -> ExecutionTraceHook.install(cls) },
-            HostInfo.DB_HELPER_CLASS to { cls: Class<*> -> TaskStateHook.install(cls) },
-            // 引擎单例类加载后，开始轮询模块 App 投递的手动指令（运行 / 启用 / 停用）
-            HostInfo.ENGINE_CLASS to { cls: Class<*> -> CommandChannel.install(cls) },
-        )
+        if (process == HostInfo.PROCESS_REMOTE) {
+            installWhenLoaded(
+                HostInfo.LOGGER_CLASS to { cls: Class<*> -> ExecutionTraceHook.install(cls) },
+                HostInfo.DB_HELPER_CLASS to { cls: Class<*> -> TaskStateHook.install(cls) },
+                // 引擎单例类加载后，开始轮询指令通道（运行 / 启用 / 停用）
+                HostInfo.ENGINE_CLASS to { cls: Class<*> -> CommandChannel.install(cls) },
+            )
+        } else {
+            // 主进程：直接在宿主原版「我的任务」页面里增强，不另起界面
+            installWhenLoaded(
+                HostInfo.MINE_FRAGMENT to { cls: Class<*> -> UiEnhanceHook.install(cls) },
+                HostInfo.TASK_MANAGER_ACTIVITY to { cls: Class<*> -> UiEnhanceHook.installActivity(cls) },
+            )
+        }
     }
 
     private fun installWhenLoaded(vararg targets: Pair<String, (Class<*>) -> Unit>) {

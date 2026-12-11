@@ -1,0 +1,375 @@
+package io.github.onimaimai.hyperautotask.hook.autotask
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.util.Base64
+import android.view.ActionMode
+import android.view.Menu
+import android.view.MenuItem
+import android.widget.Toast
+import de.robv.android.xposed.XC_MethodHook
+import de.robv.android.xposed.XposedBridge
+import de.robv.android.xposed.XposedHelpers
+import io.github.onimaimai.hyperautotask.util.HostInfo
+import io.github.onimaimai.hyperautotask.util.XposedLog
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.ObjectInputStream
+import java.io.ObjectOutputStream
+import java.lang.reflect.Field
+import java.lang.reflect.Modifier
+import java.util.UUID
+
+/**
+ * 在安全服务自带的「自动任务 → 我的任务」页面里直接增强，不另起界面。
+ *
+ * 注入点（安全服务 13.6.5 静态确认，类名运行时解密，需等类加载后挂钩）：
+ *   - MineTaskFragment$c#onCreateActionMode(ActionMode, Menu)  长按进入多选后，往菜单里追加增强项
+ *   - MineTaskFragment$c#onActionItemClicked(ActionMode, MenuItem)  拦下自定义 id 并执行
+ *   - TaskManagerActivity#onCreateOptionsMenu(Menu) / #onOptionsItemSelected(MenuItem)  右上角加「导入」
+ *
+ * 落库方式与原生保存按钮完全一致：
+ *   h6.c.o0().x0(bean)  +  OperationListCollectService.v(Application.B(), bean)
+ *   → 服务里 eventType 3 → m.F0().y(bean, true) 把任务注册进 remote 进程的引擎。
+ *
+ * 字段按「类型」查找而不是写死混淆名，尽量降低宿主小版本改名的风险。
+ */
+object UiEnhanceHook {
+
+    /** 不与宿主资源 id 冲突的自定义菜单 id。 */
+    private const val ID_RUN = 0x7e010001
+    private const val ID_COPY = 0x7e010002
+    private const val ID_ENABLE = 0x7e010003
+    private const val ID_DISABLE = 0x7e010004
+    private const val ID_EXPORT = 0x7e010005
+    private const val ID_IMPORT = 0x7e010006
+
+    private const val EXPORT_FORMAT = "hyperautotask"
+    private const val EXPORT_VERSION = 1
+
+    private const val CALLBACK_CLASS = "${HostInfo.MINE_FRAGMENT}\$c"
+    private const val CMD_FILE = "hyperautotask_cmd.json"
+
+    fun install(fragmentClass: Class<*>) {
+        assert(fragmentClass.name == HostInfo.MINE_FRAGMENT)
+        val hostLoader = fragmentClass.classLoader
+        val callbackClass = runCatching { Class.forName(CALLBACK_CLASS, false, hostLoader) }.getOrNull()
+        if (callbackClass == null) {
+            XposedLog.w("MineTaskFragment\$c not found, UI enhance skipped")
+            return
+        }
+
+        XposedBridge.hookAllMethods(
+            callbackClass, "onCreateActionMode",
+            object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    runCatching {
+                        val menu = param.args[1] as? Menu ?: return
+                        // 宿主菜单：button1=取消 button2=全选/取消全选 2131428331=删除
+                        menu.add(Menu.NONE, ID_RUN, 10, "运行")
+                        menu.add(Menu.NONE, ID_COPY, 11, "复制")
+                        menu.add(Menu.NONE, ID_ENABLE, 12, "批量启用")
+                        menu.add(Menu.NONE, ID_DISABLE, 13, "批量停用")
+                        menu.add(Menu.NONE, ID_EXPORT, 14, "导出")
+                    }.onFailure { XposedLog.e("append action mode menu failed", it) }
+                }
+            },
+        )
+
+        XposedBridge.hookAllMethods(
+            callbackClass, "onActionItemClicked",
+            object : XC_MethodHook() {
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    val id = (param.args[1] as? MenuItem)?.itemId ?: return
+                    val handler: ((Any, ActionMode) -> Unit)? = when (id) {
+                        ID_RUN -> { f, _ -> runSelected(f) }
+                        ID_COPY -> { f, _ -> copySelected(f) }
+                        ID_ENABLE -> { f, _ -> setEnabledSelected(f, true) }
+                        ID_DISABLE -> { f, _ -> setEnabledSelected(f, false) }
+                        ID_EXPORT -> { f, _ -> exportSelected(f) }
+                        else -> null
+                    }
+                    if (handler == null) return
+                    // 自己的 id 自己处理，不再交给宿主的 switch
+                    param.result = true
+                    runCatching {
+                        val fragment = fragmentOf(param.thisObject, fragmentClass)
+                        val mode = param.args[0] as? ActionMode
+                        if (fragment == null) {
+                            toast("页面未就绪，请重试")
+                        } else {
+                            handler(fragment, mode ?: return@runCatching)
+                        }
+                        mode?.finish()
+                    }.onFailure {
+                        XposedLog.e("action $id failed", it)
+                        toast("操作失败：${it.javaClass.simpleName}")
+                    }
+                }
+            },
+        )
+        XposedLog.i("UI enhance hooks installed (MineTaskFragment)")
+    }
+
+    fun installActivity(activityClass: Class<*>) {
+        assert(activityClass.name == HostInfo.TASK_MANAGER_ACTIVITY)
+        XposedBridge.hookAllMethods(
+            activityClass, "onCreateOptionsMenu",
+            object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    val menu = param.args[0] as? Menu ?: return
+                    runCatching { menu.add(Menu.NONE, ID_IMPORT, 20, "导入") }
+                        .onFailure { XposedLog.e("append options menu failed", it) }
+                }
+            },
+        )
+        XposedBridge.hookAllMethods(
+            activityClass, "onOptionsItemSelected",
+            object : XC_MethodHook() {
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    val item = param.args[0] as? MenuItem ?: return
+                    if (item.itemId != ID_IMPORT) return
+                    param.result = true
+                    val activity = param.thisObject as? android.app.Activity ?: return
+                    runCatching { importFromClipboard(activity) }
+                        .onFailure {
+                            XposedLog.e("import failed", it)
+                            toast("导入失败：${it.javaClass.simpleName}")
+                        }
+                }
+            },
+        )
+        XposedLog.i("UI enhance hooks installed (TaskManagerActivity)")
+    }
+
+    // ---------------------------------------------------------------- 页面与数据访问
+
+    private fun fragmentOf(callback: Any, fragmentClass: Class<*>): Any? {
+        runCatching { XposedHelpers.getObjectField(callback, "this$0") }.getOrNull()?.let { return it }
+        // 兜底：遍历字段找 Fragment 类型的实例
+        for (f in callback.javaClass.declaredFields) {
+            if (Modifier.isStatic(f.modifiers)) continue
+            if (fragmentClass.isAssignableFrom(f.type)) {
+                f.isAccessible = true
+                return f.get(callback)
+            }
+        }
+        return null
+    }
+
+    private fun fieldOfType(cls: Class<*>, type: Class<*>): Field? =
+        cls.declaredFields.firstOrNull { !Modifier.isStatic(it.modifiers) && type.isAssignableFrom(it.type) }
+            ?.apply { isAccessible = true }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun tasksOf(fragment: Any): MutableList<Any?> {
+        val field = fieldOfType(fragment.javaClass, List::class.java)
+            ?: throw IllegalStateException("task list field not found")
+        return field.get(fragment) as MutableList<Any?>
+    }
+
+    private fun recyclerClass(loader: ClassLoader): Class<*>? =
+        runCatching { Class.forName("miuix.recyclerview.widget.RecyclerView", false, loader) }.getOrNull()
+            ?: runCatching { Class.forName("androidx.recyclerview.widget.RecyclerView", false, loader) }.getOrNull()
+
+    private fun adapterOf(fragment: Any): Any? {
+        val rvType = recyclerClass(fragment.javaClass.classLoader) ?: throw IllegalStateException("RecyclerView class not found")
+        val rvField = fieldOfType(fragment.javaClass, rvType) ?: throw IllegalStateException("recycler field not found")
+        val rv = rvField.get(fragment) ?: return null
+        return XposedHelpers.callMethod(rv, "getAdapter")
+    }
+
+    private fun selectedTasks(fragment: Any): List<Any> = tasksOf(fragment).filter { task ->
+        runCatching { XposedHelpers.callMethod(task, "r") as? Boolean }.getOrNull() == true
+    }
+
+    private fun titleOf(task: Any): String =
+        runCatching { XposedHelpers.callMethod(task, "m") as? String }.getOrNull() ?: "?"
+
+    private fun uuidOf(task: Any): String =
+        runCatching { XposedHelpers.callMethod(task, "n") as? String }.getOrNull() ?: ""
+
+    private fun isEnabled(task: Any): Boolean =
+        runCatching { XposedHelpers.callMethod(task, "r") as? Boolean }.getOrNull() == true
+
+    private fun hostContext(loader: ClassLoader): Context =
+        XposedHelpers.callStaticMethod(
+            Class.forName("com.miui.securitycenter.Application", false, loader), "B",
+        ) as Context
+
+    private fun toast(msg: String) {
+        XposedLog.i("toast: $msg")
+        runCatching { Toast.makeText(toastContext, msg, Toast.LENGTH_SHORT).show() }
+    }
+
+    private val toastContext: Context? by lazy {
+        runCatching {
+            val at = Class.forName("android.app.ActivityThread")
+            XposedHelpers.callStaticMethod(at, "currentApplication") as? Context
+        }.getOrNull()
+    }
+
+    private val mainHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+
+    private fun notifyListChanged(fragment: Any) {
+        runCatching { XposedHelpers.callMethod(adapterOf(fragment), "notifyDataSetChanged") }
+        // 列表内容变了，让宿主自己重新读一次库（D0 → M0(callback)），保持与库一致
+        mainHandler.postDelayed({
+            runCatching { XposedHelpers.callMethod(fragment, "D0") }
+                .onFailure { XposedLog.w("refresh after change failed: ${it.message}") }
+        }, 400L)
+    }
+
+    // ---------------------------------------------------------------- 动作
+
+    /** 立即运行：借 remote 进程已有的指令通道（每秒轮询），与触发条件满足时是同一条执行路径。 */
+    private fun runSelected(fragment: Any) {
+        val tasks = selectedTasks(fragment)
+        if (tasks.isEmpty()) return toast("请先选择任务")
+        val dir = File(hostContext(fragment.javaClass.classLoader).filesDir, "debug_log").apply { mkdirs() }
+        var sent = 0
+        for (t in tasks) {
+            val uuid = uuidOf(t)
+            if (uuid.isBlank()) continue
+            val title = titleOf(t)
+            // 通道一次只带一条指令，逐条写入，间隔 1.5s 避免被 remote 进程漏读
+            mainHandler.postDelayed({
+                runCatching { writeCommand(dir, "run", uuid) }
+                    .onSuccess { XposedLog.i("run command sent title=$title") }
+                    .onFailure { XposedLog.e("send run failed", it) }
+            }, 1500L * sent)
+            sent++
+        }
+        toast(if (sent == 1) "正在运行「${titleOf(tasks[0])}」" else "已发送 $sent 个任务的运行指令")
+    }
+
+    /** 复制：Java 序列化做深拷贝（任务 bean 与其中的 TaskItem 都是 Serializable），换新 uuid，副本默认停用。 */
+    private fun copySelected(fragment: Any) {
+        val tasks = selectedTasks(fragment)
+        if (tasks.isEmpty()) return toast("请先选择任务")
+        val ctx = hostContext(fragment.javaClass.classLoader)
+        val list = tasksOf(fragment)
+        var copied = 0
+        for (src in tasks) {
+            val copy = deepCopy(src) ?: continue
+            XposedHelpers.callMethod(copy, "F", UUID.randomUUID().toString())
+            XposedHelpers.callMethod(copy, "E", titleOf(src) + " 副本")
+            XposedHelpers.callMethod(copy, "C", false)
+            saveTask(ctx, copy)
+            list.add(0, copy)
+            copied++
+        }
+        notifyListChanged(fragment)
+        toast(if (copied == 1) "已复制 1 个任务（副本默认停用）" else "已复制 $copied 个任务（副本默认停用）")
+    }
+
+    /** 批量启用 / 停用：与列表上拨动开关完全相同的三个调用。 */
+    private fun setEnabledSelected(fragment: Any, enabled: Boolean) {
+        val tasks = selectedTasks(fragment)
+        if (tasks.isEmpty()) return toast("请先选择任务")
+        val loader = fragment.javaClass.classLoader
+        val ctx = hostContext(loader)
+        val helper = XposedHelpers.callStaticMethod(Class.forName(HostInfo.DB_HELPER_CLASS, false, loader), "o0")
+        val opsClass = Class.forName("com.miui.ai.service.OperationListCollectService", false, loader)
+        for (t in tasks) {
+            XposedHelpers.callMethod(t, "v", enabled)
+            XposedHelpers.callMethod(helper, "Q0", t)
+            XposedHelpers.callStaticMethod(opsClass, "z", ctx, uuidOf(t), enabled)
+        }
+        notifyListChanged(fragment)
+        toast("已${if (enabled) "启用" else "停用"} ${tasks.size} 个任务")
+    }
+
+    private fun exportSelected(fragment: Any) {
+        val tasks = selectedTasks(fragment)
+        if (tasks.isEmpty()) return toast("请先选择任务")
+        val ctx = hostContext(fragment.javaClass.classLoader)
+        val arr = JSONArray()
+        for (t in tasks) {
+            arr.put(
+                JSONObject()
+                    .put("title", titleOf(t))
+                    .put("enabled", isEnabled(t))
+                    .put("bean", encodeBean(t)),
+            )
+        }
+        val json = JSONObject()
+            .put("format", EXPORT_FORMAT)
+            .put("version", EXPORT_VERSION)
+            .put("exported", System.currentTimeMillis())
+            .put("tasks", arr)
+            .toString()
+        val dir = File(ctx.filesDir, "hyperautotask_export").apply { mkdirs() }
+        val file = File(dir, "autotask_${System.currentTimeMillis()}.json")
+        runCatching { file.writeText(json) }.onFailure { XposedLog.w("export file write failed: ${it.message}") }
+        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.setPrimaryClip(ClipData.newPlainText("HyperAutoTask", json))
+        toast("已导出 ${tasks.size} 个任务到剪贴板" + if (file.exists()) "，并保存到 ${file.name}" else "")
+    }
+
+    private fun importFromClipboard(activity: android.app.Activity) {
+        val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val text = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(activity)?.toString()
+        if (text.isNullOrBlank()) return toast("剪贴板为空")
+        val o = runCatching { JSONObject(text) }.getOrNull() ?: return toast("剪贴板不是 HyperAutoTask 导出内容")
+        if (o.optString("format") != EXPORT_FORMAT) return toast("剪贴板不是 HyperAutoTask 导出内容")
+        val arr = o.optJSONArray("tasks") ?: return toast("导出内容里没有任务")
+        var imported = 0
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val bean = decodeBean(item.optString("bean"), activity.classLoader) ?: continue
+            XposedHelpers.callMethod(bean, "F", UUID.randomUUID().toString())
+            XposedHelpers.callMethod(bean, "C", item.optBoolean("enabled", false))
+            saveTask(activity, bean)
+            imported++
+        }
+        toast(if (imported > 0) "已导入 $imported 个任务，切回「我的任务」即可看到" else "没有可导入的任务")
+    }
+
+    // ---------------------------------------------------------------- 持久化
+
+    /** 与 NewTaskFragment 的保存按钮一致：先写库，再通过服务把 bean 注册进 remote 引擎。 */
+    private fun saveTask(ctx: Context, bean: Any) {
+        val loader = bean.javaClass.classLoader
+        val helper = XposedHelpers.callStaticMethod(Class.forName(HostInfo.DB_HELPER_CLASS, false, loader), "o0")
+        XposedHelpers.callMethod(helper, "x0", bean)
+        val opsClass = Class.forName("com.miui.ai.service.OperationListCollectService", false, loader)
+        XposedHelpers.callStaticMethod(opsClass, "v", ctx, bean)
+        XposedLog.i("task saved title=${titleOf(bean)}")
+    }
+
+    private fun writeCommand(dir: File, cmd: String, uuid: String) {
+        val json = JSONObject().put("cmd", cmd).put("uuid", uuid).toString()
+        val target = File(dir, CMD_FILE)
+        val tmp = File(dir, "$CMD_FILE.tmp")
+        tmp.writeText(json)
+        if (!tmp.renameTo(target)) {
+            target.writeText(json)
+            tmp.delete()
+        }
+    }
+
+    private fun deepCopy(bean: Any): Any? = runCatching { decodeBean(encodeBean(bean), bean.javaClass.classLoader) }
+        .onFailure { XposedLog.e("deep copy failed", it) }
+        .getOrNull()
+
+    private fun encodeBean(bean: Any): String {
+        val bos = ByteArrayOutputStream()
+        ObjectOutputStream(bos).use { it.writeObject(bean) }
+        return Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
+    }
+
+    /** 反序列化必须用宿主的 ClassLoader 解析类，否则模块里找不到 com.miui.autotask.*。 */
+    private fun decodeBean(b64: String, loader: ClassLoader): Any? = runCatching {
+        val bytes = Base64.decode(b64, Base64.NO_WRAP)
+        val stream = object : ObjectInputStream(ByteArrayInputStream(bytes)) {
+            override fun resolveClass(desc: java.io.ObjectStreamClass): Class<*> =
+                Class.forName(desc.name, false, loader)
+        }
+        stream.use { it.readObject() }
+    }.onFailure { XposedLog.e("decode bean failed", it) }.getOrNull()
+}

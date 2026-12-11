@@ -22,6 +22,12 @@ object HostInfo {
     /** 宿主持久化日志器，#a(String) 为写入入口 */
     const val LOGGER_CLASS = "hj.a"
 
+    /** 「我的任务」列表页 Fragment（宿主明文类名，Manifest 里可查到）。 */
+    const val MINE_FRAGMENT = "com.miui.autotask.fragment.MineTaskFragment"
+
+    /** 自动任务总页面 Activity，右上角菜单在此注入。 */
+    const val TASK_MANAGER_ACTIVITY = "com.miui.autotask.activity.TaskManagerActivity"
+
     /** 任务实体类。 */
     const val TASK_BEAN_CLASS = "com.miui.autotask.bean.r"
 
