@@ -31,9 +31,9 @@ public class ScriptResultItem extends TaskItem {
     public void setCmd(String c) { cmd = c; }
 
     /** 与宿主原生条目一致的彩色图标（下次刷新取灰版，列表里已用过的项自动变灰）。 */
-    @Override public int b() { return ScriptSupport.hostIcon("auto_task_icon_start_activity", false); }
-    @Override public int c() { return ScriptSupport.hostIcon("auto_task_icon_start_activity", false); }
-    @Override public int i() { return ScriptSupport.hostIcon("auto_task_icon_start_activity", true); }
+    @Override public int b() { return ScriptSupport.hostIcon("auto_task_icon_switch", false); }
+    @Override public int c() { return ScriptSupport.hostIcon("auto_task_icon_switch", false); }
+    @Override public int i() { return ScriptSupport.hostIcon("auto_task_icon_switch", true); }
     @Override public String e() { return "key_hat_script_result_item"; }
     @Override public boolean l() { return true; }
 
