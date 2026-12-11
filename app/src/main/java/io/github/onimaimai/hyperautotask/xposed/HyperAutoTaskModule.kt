@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import de.robv.android.xposed.IXposedHookLoadPackage
 import de.robv.android.xposed.XC_MethodHook
+import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
 import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam
 import io.github.onimaimai.hyperautotask.hook.autotask.ExecutionTraceHook
@@ -41,7 +42,6 @@ class HyperAutoTaskModule : IXposedHookLoadPackage {
     }
 
     private fun init(ctx: Context) {
-        val loader = ctx.classLoader
         val versionCode = hostVersionCode(ctx)
         XposedLog.i("loaded into ${ctx.packageName} process=${currentProcessName()} hostVersionCode=$versionCode")
         ModuleStatus.markActive(ctx, versionCode)
@@ -51,18 +51,52 @@ class HyperAutoTaskModule : IXposedHookLoadPackage {
             return
         }
 
-        val hooks: List<Pair<String, () -> Unit>> = listOf(
-            "ExecutionTrace" to { ExecutionTraceHook.install(loader) },
-            "TaskState" to { TaskStateHook.install(loader) },
+        // 宿主安装包里的类名是加密的，真正的方法表在运行时才还原，attach 阶段还查不到目标类。
+        // 因此不在固定时机安装，而是监听类加载：目标类第一次被加载出来时立即挂钩。
+        installWhenLoaded(
+            HostInfo.LOGGER_CLASS to { ExecutionTraceHook.install(it) },
+            HostInfo.DB_HELPER_CLASS to { TaskStateHook.install(it) },
         )
-        for ((name, installer) in hooks) {
+    }
+
+    private fun installWhenLoaded(vararg targets: Pair<String, (Class<*>) -> Unit>) {
+        val table = targets.toMap()
+        val installed = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        fun tryInstall(name: String?, cls: Class<*>) {
+            val target = table[name] ?: return
+            if (!installed.add(name)) return
             try {
-                installer()
+                target(cls)
+                XposedLog.i("hook installed for $name")
             } catch (t: Throwable) {
-                // 单个 hook 失败不能影响宿主和其它 hook
-                XposedLog.e("hook failed: $name", t)
+                installed.remove(name)
+                XposedLog.e("hook failed for $name", t)
             }
         }
+        val callback = object : XC_MethodHook() {
+            override fun afterHookedMethod(param: MethodHookParam) {
+                if (param.hasThrowable()) return
+                val cls = param.result as? Class<*> ?: return
+                tryInstall(cls.name, cls)
+            }
+        }
+        XposedBridge.hookAllMethods(ClassLoader::class.java, "loadClass", callback)
+
+        // 兜底：有些类不经 Java 层 loadClass（例如 native 侧直接定义），在 Application.onCreate
+        // 之后再按名字直接解析一次。
+        XposedHelpers.findAndHookMethod(
+            Application::class.java, "onCreate",
+            object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    val loader = (param.thisObject as Application).classLoader
+                    for (name in table.keys) {
+                        runCatching { Class.forName(name, false, loader) }
+                            .getOrNull()?.let { tryInstall(it.name, it) }
+                    }
+                }
+            },
+        )
+        XposedLog.i("waiting for host classes: ${table.keys}")
     }
 
     private fun hostVersionCode(ctx: Context): Long = runCatching {
