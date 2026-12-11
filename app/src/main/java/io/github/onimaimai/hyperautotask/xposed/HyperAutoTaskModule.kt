@@ -1,6 +1,10 @@
 package io.github.onimaimai.hyperautotask.xposed
 
+import android.app.Application
+import android.content.Context
 import de.robv.android.xposed.IXposedHookLoadPackage
+import de.robv.android.xposed.XC_MethodHook
+import de.robv.android.xposed.XposedHelpers
 import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam
 import io.github.onimaimai.hyperautotask.hook.autotask.ExecutionTraceHook
 import io.github.onimaimai.hyperautotask.hook.autotask.TaskStateHook
@@ -10,18 +14,36 @@ import io.github.onimaimai.hyperautotask.util.XposedLog
 
 /**
  * 模块入口。只对安全服务的自动任务进程生效，其它进程直接返回。
+ *
+ * 注意：handleLoadPackage 触发时宿主的 Application 尚未 attach，
+ * AndroidAppHelper.currentApplication() 为 null，直接读版本号会得到 0。
+ * 因此这里只做进程过滤，真正初始化推迟到 Application.attach 之后。
  */
 class HyperAutoTaskModule : IXposedHookLoadPackage {
+
     override fun handleLoadPackage(lpparam: LoadPackageParam) {
         if (lpparam.packageName != HostInfo.SECURITY_CENTER) return
 
         // 自动任务引擎跑在 :remote 进程，UI 进程不做任何 hook
-        val process = currentProcessName()
-        if (process != HostInfo.PROCESS_REMOTE) return
+        if (currentProcessName() != HostInfo.PROCESS_REMOTE) return
 
-        val versionCode = hostVersionCode()
-        XposedLog.i("loaded into ${lpparam.packageName} process=$process hostVersionCode=$versionCode")
-        ModuleStatus.markActive(versionCode)
+        XposedHelpers.findAndHookMethod(
+            Application::class.java, "attach", Context::class.java,
+            object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    val ctx = param.args[0] as Context
+                    runCatching { init(ctx) }.onFailure {
+                        XposedLog.e("init failed", it)
+                    }
+                }
+            },
+        )
+    }
+
+    private fun init(ctx: Context) {
+        val versionCode = hostVersionCode(ctx)
+        XposedLog.i("loaded into ${ctx.packageName} process=${currentProcessName()} hostVersionCode=$versionCode")
+        ModuleStatus.markActive(ctx, versionCode)
 
         if (versionCode < HostInfo.MIN_HOST_VERSION_CODE) {
             XposedLog.w("host versionCode=$versionCode below tested range, hooks skipped")
@@ -42,8 +64,7 @@ class HyperAutoTaskModule : IXposedHookLoadPackage {
         }
     }
 
-    private fun hostVersionCode(): Long = runCatching {
-        val ctx = android.app.AndroidAppHelper.currentApplication() ?: return@runCatching 0L
+    private fun hostVersionCode(ctx: Context): Long = runCatching {
         ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode
     }.getOrDefault(0L)
 

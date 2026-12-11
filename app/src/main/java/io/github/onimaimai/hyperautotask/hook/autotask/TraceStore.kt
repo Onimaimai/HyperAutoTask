@@ -1,5 +1,6 @@
 package io.github.onimaimai.hyperautotask.hook.autotask
 
+import android.app.AndroidAppHelper
 import io.github.onimaimai.hyperautotask.util.HostPaths
 import io.github.onimaimai.hyperautotask.util.XposedLog
 import org.json.JSONObject
@@ -22,20 +23,15 @@ object TraceStore {
     /** 追踪文件的位置（宿主侧写入、App 侧读取共用）。 */
     fun hostTraceFile(): File = File(HostPaths.hostDebugLogDir(), FILE_NAME)
 
-    private val dir: File? by lazy {
-        runCatching {
-            // 宿主的 Application 单例（com.miui.securitycenter.Application.B()），已在 13.6.5 静态确认
-            val app = de.robv.android.xposed.XposedHelpers.callStaticMethod(
-                de.robv.android.xposed.XposedHelpers.findClass("com.miui.securitycenter.Application", null),
-                "B",
-            ) as android.content.Context
-            File(app.filesDir, "debug_log").apply { mkdirs() }
-        }.getOrNull()
-    }
+    /** 宿主 files/debug_log 目录；Application 可用时才拿得到，所以每次调用时现取而不是启动时缓存。 */
+    private fun hostDir(): File? = runCatching {
+        val app = AndroidAppHelper.currentApplication() ?: return null
+        File(app.filesDir, "debug_log").apply { mkdirs() }
+    }.getOrNull()
 
     /** 宿主进程侧调用：追加一条事件。 */
     fun record(event: Event) {
-        val d = dir ?: return
+        val d = hostDir() ?: return
         runCatching {
             val file = File(d, FILE_NAME)
             synchronized(this) {
