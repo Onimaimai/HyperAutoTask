@@ -2,6 +2,19 @@
 
 本文件记录每个版本的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.7.0] - 2026-12-11
+
+### Added
+- **触发条件扩到 12 个**，全部是原生形态的独立条件，出现在原版「添加条件 → 事件」分组末尾，形态与原生条目一致（一行标题 + 图标，用过即变灰）：
+  - **接通电源** / **拔掉电源**：监听 `ACTION_POWER_CONNECTED` / `ACTION_POWER_DISCONNECTED`。
+  - **耳机插入** / **耳机拔出**：监听 `ACTION_HEADSET_PLUG`，状态判断优先读粘性广播（与宿主原生「耳机」条件同一读法），取不到再退 `AudioManager` 设备列表。
+  - **连接 Wi-Fi** / **断开 Wi-Fi**：监听 `android.net.wifi.STATE_CHANGE`，用 `ConnectivityManager` 判定当前默认网络是否走 Wi-Fi。
+  - **开启飞行模式** / **退出飞行模式**：监听 `ACTION_AIRPLANE_MODE_CHANGED`，读 `Settings.Global.AIRPLANE_MODE_ON`。
+- 一个广播可以对应多个条件（耳机插拔、Wi-Fi 连接/断开、飞行模式开关共用同一条系统广播），触发时按条件自身的 `m()` 决定是否真正唤醒，语义与原生「与」条件一致。
+
+### Changed
+- 触发桥接的事件日志改为列出实际收到的系统广播，便于排查某个条件为什么没触发。
+
 ## [1.6.0] - 2026-12-11
 
 ### Removed

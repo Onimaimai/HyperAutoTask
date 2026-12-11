@@ -3,8 +3,13 @@ package io.github.onimaimai.hyperautotask.hook.autotask.item;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
 import android.os.BatteryManager;
 import android.os.PowerManager;
+import android.provider.Settings;
 import android.app.KeyguardManager;
 import com.miui.autotask.taskitem.TaskItem;
 import com.miui.securitycenter.Application;
@@ -69,6 +74,62 @@ public abstract class HatCondition extends TaskItem {
             return level * 100 / scale;
         } catch (Throwable t) {
             return -1;
+        }
+    }
+
+    /** 是否接着外部电源（充电器 / USB / 无线充电座）。 */
+    static boolean pluggedNow() {
+        try {
+            Intent intent = ctx().registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (intent == null) return false;
+            return intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 是否插着有线耳机。优先读粘性广播（宿主自己也这么读），取不到再问 AudioManager。 */
+    static boolean headsetNow() {
+        try {
+            Intent intent = ctx().registerReceiver(null, new IntentFilter(Intent.ACTION_HEADSET_PLUG));
+            if (intent != null) return intent.getIntExtra("state", 0) == 1;
+        } catch (Throwable ignored) {
+        }
+        try {
+            AudioManager am = (AudioManager) ctx().getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                for (AudioDeviceInfo device : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+                    int type = device.getType();
+                    if (type == AudioDeviceInfo.TYPE_WIRED_HEADSET
+                            || type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                            || type == AudioDeviceInfo.TYPE_USB_HEADSET) {
+                        return true;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    /** 当前默认网络是否走 Wi-Fi。 */
+    static boolean wifiOn() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) ctx().getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return false;
+            NetworkCapabilities caps = cm.getNetworkCapabilities(cm.getActiveNetwork());
+            return caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 飞行模式是否开启（1 开 / 0 关，读不到按关闭处理）。 */
+    static int airplaneMode() {
+        try {
+            return Settings.Global.getInt(ctx().getContentResolver(), Settings.Global.AIRPLANE_MODE_ON, 0);
+        } catch (Throwable t) {
+            return 0;
         }
     }
 }

@@ -55,9 +55,11 @@ object EditorHook {
                     if (!HostItemHook.isReady()) return
                     val map = param.result as? Map<String, MutableList<String>> ?: return
                     val list = map[EVENT_CATEGORY] ?: return
+                    var added = 0
                     runCatching {
-                        for (key in HostItemHook.ALL_KEYS) if (!list.contains(key)) list.add(key)
+                        for (key in HostItemHook.ALL_KEYS) if (!list.contains(key)) { list.add(key); added++ }
                     }.onFailure { XposedLog.w("append trigger conditions failed: ${it.javaClass.simpleName}") }
+                    if (added > 0) XposedLog.i("trigger conditions appended: $added / total ${list.size}")
                 }
             },
         )

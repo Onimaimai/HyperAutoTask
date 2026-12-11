@@ -22,8 +22,20 @@ object HostItemHook {
     const val SCREEN_OFF_KEY = "key_hat_screen_off_condition"
     const val UNLOCK_KEY = "key_hat_unlock_condition"
     const val BATTERY_KEY = "key_hat_battery_condition"
+    const val CHARGE_ON_KEY = "key_hat_charge_on_condition"
+    const val CHARGE_OFF_KEY = "key_hat_charge_off_condition"
+    const val HEADSET_IN_KEY = "key_hat_headset_in_condition"
+    const val HEADSET_OUT_KEY = "key_hat_headset_out_condition"
+    const val WIFI_ON_KEY = "key_hat_wifi_on_condition"
+    const val WIFI_OFF_KEY = "key_hat_wifi_off_condition"
+    const val AIRPLANE_ON_KEY = "key_hat_airplane_on_condition"
+    const val AIRPLANE_OFF_KEY = "key_hat_airplane_off_condition"
 
-    val ALL_KEYS = listOf(SCREEN_ON_KEY, SCREEN_OFF_KEY, UNLOCK_KEY, BATTERY_KEY)
+    val ALL_KEYS = listOf(
+        SCREEN_ON_KEY, SCREEN_OFF_KEY, UNLOCK_KEY, BATTERY_KEY,
+        CHARGE_ON_KEY, CHARGE_OFF_KEY, HEADSET_IN_KEY, HEADSET_OUT_KEY,
+        WIFI_ON_KEY, WIFI_OFF_KEY, AIRPLANE_ON_KEY, AIRPLANE_OFF_KEY,
+    )
 
     private const val PKG = "io.github.onimaimai.hyperautotask.hook.autotask.item"
 
@@ -32,6 +44,14 @@ object HostItemHook {
         SCREEN_OFF_KEY to "$PKG.ScreenOffCondition",
         UNLOCK_KEY to "$PKG.UnlockCondition",
         BATTERY_KEY to "$PKG.BatteryLevelCondition",
+        CHARGE_ON_KEY to "$PKG.ChargeOnCondition",
+        CHARGE_OFF_KEY to "$PKG.ChargeOffCondition",
+        HEADSET_IN_KEY to "$PKG.HeadsetInCondition",
+        HEADSET_OUT_KEY to "$PKG.HeadsetOutCondition",
+        WIFI_ON_KEY to "$PKG.WifiOnCondition",
+        WIFI_OFF_KEY to "$PKG.WifiOffCondition",
+        AIRPLANE_ON_KEY to "$PKG.AirplaneOnCondition",
+        AIRPLANE_OFF_KEY to "$PKG.AirplaneOffCondition",
     )
 
     /** key → 重定义后的 Class（挂在宿主 loader 树下）。 */
