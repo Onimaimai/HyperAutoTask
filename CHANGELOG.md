@@ -2,6 +2,12 @@
 
 本文件记录每个版本的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.5.2] - 2026-12-11
+
+### Changed
+- **任务页面底部的「更多」按钮彻底去掉**：模块不再往 options menu 注入任何项，同时把 ActionBar 的底部溢出栏（`split_action_bar`）隐藏。原来的「导入」并入长按多选菜单，「全部启用 / 全部停用」用「全选 → 批量启用 / 批量停用」代替。
+- 脚本动作 / 变量条件的图标改用宿主原生 drawable（`auto_task_icon_start_activity` / `auto_task_icon_custom_time`），并区分彩色版与灰色版：列表里已用过的条目会像原生条目一样变灰，不再显示成占位方块。
+
 ## [1.5.1] - 2026-12-11
 
 ### Fixed

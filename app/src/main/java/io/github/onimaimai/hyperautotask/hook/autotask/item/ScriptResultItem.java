@@ -30,9 +30,10 @@ public class ScriptResultItem extends TaskItem {
     public String getCmd() { return cmd; }
     public void setCmd(String c) { cmd = c; }
 
-    @Override public int b() { return ScriptSupport.hostIcon(); }
-    @Override public int c() { return ScriptSupport.hostIcon(); }
-    @Override public int i() { return ScriptSupport.hostIcon(); }
+    /** 与宿主原生条目一致的彩色图标（下次刷新取灰版，列表里已用过的项自动变灰）。 */
+    @Override public int b() { return ScriptSupport.hostIcon("auto_task_icon_start_activity", false); }
+    @Override public int c() { return ScriptSupport.hostIcon("auto_task_icon_start_activity", false); }
+    @Override public int i() { return ScriptSupport.hostIcon("auto_task_icon_start_activity", true); }
     @Override public String e() { return "key_hat_script_result_item"; }
     @Override public boolean l() { return true; }
 

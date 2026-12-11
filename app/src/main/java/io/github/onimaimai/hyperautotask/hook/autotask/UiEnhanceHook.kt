@@ -83,7 +83,8 @@ object UiEnhanceHook {
                         menu.add(Menu.NONE, ID_ENABLE, 12, "批量启用")
                         menu.add(Menu.NONE, ID_DISABLE, 13, "批量停用")
                         menu.add(Menu.NONE, ID_EXPORT, 14, "导出")
-                        menu.add(Menu.NONE, ID_HISTORY, 15, "执行记录")
+                        menu.add(Menu.NONE, ID_IMPORT, 15, "导入")
+                        menu.add(Menu.NONE, ID_HISTORY, 16, "执行记录")
                     }.onFailure { XposedLog.e("append action mode menu failed", it) }
                 }
             },
@@ -100,6 +101,10 @@ object UiEnhanceHook {
                         ID_ENABLE -> { f, _ -> setEnabledSelected(f, true) }
                         ID_DISABLE -> { f, _ -> setEnabledSelected(f, false) }
                         ID_EXPORT -> { f, _ -> exportSelected(f) }
+                        ID_IMPORT -> { f, _ ->
+                            val act = runCatching { XposedHelpers.callMethod(f, "getActivity") as? android.app.Activity }.getOrNull()
+                            if (act == null) toast("页面未就绪，请重试") else importFromClipboard(act)
+                        }
                         ID_HISTORY -> { f, _ -> showHistoryForSelected(f) }
                         else -> null
                     }
@@ -201,19 +206,43 @@ object UiEnhanceHook {
 
     fun installActivity(activityClass: Class<*>) {
         assert(activityClass.name == HostInfo.TASK_MANAGER_ACTIVITY)
+        // 任务页面底部的「更多」是 ActionBar 的溢出按钮（split_action_bar）：
+        // 只要注入进 options menu 的项一多，宿主就会把菜单折叠到底部并显示这个按钮。
+        // 用户要求完全去掉，所以模块不再往 options menu 里塞任何项，功能改挂到长按多选菜单；
+        // 同时把 split_action_bar 本身也藏掉，宿主自己将来再有溢出项也不会露出来。
         XposedBridge.hookAllMethods(
             activityClass, "onCreateOptionsMenu",
             object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
-                    val menu = param.args[0] as? Menu ?: return
-                    runCatching {
-                        menu.add(Menu.NONE, ID_ENABLE_ALL, 20, "全部启用")
-                        menu.add(Menu.NONE, ID_DISABLE_ALL, 21, "全部停用")
-                        menu.add(Menu.NONE, ID_IMPORT, 22, "导入")
-                    }.onFailure { XposedLog.e("append options menu failed", it) }
+                    val activity = param.thisObject as? android.app.Activity ?: return
+                    runCatching { hideSplitActionBar(activity) }
+                        .onFailure { XposedLog.e("hide split action bar failed", it) }
                 }
             },
         )
+        XposedBridge.hookAllMethods(
+            activityClass, "onResume",
+            object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    val activity = param.thisObject as? android.app.Activity ?: return
+                    runCatching { hideSplitActionBar(activity) }
+                }
+            },
+        )
+        XposedLog.i("UI enhance hooks installed (TaskManagerActivity)")
+    }
+
+    /** 把底部溢出栏（id=split_action_bar）及其外层容器一起隐藏。 */
+    private fun hideSplitActionBar(activity: android.app.Activity) {
+        val res = activity.resources
+        val id = res.getIdentifier("split_action_bar", "id", activity.packageName)
+        if (id == 0) return
+        val bar = activity.window?.decorView?.findViewById<android.view.View>(id) ?: return
+        if (bar.visibility == android.view.View.GONE) return
+        (bar.parent as? android.view.View)?.visibility = android.view.View.GONE
+        bar.visibility = android.view.View.GONE
+        XposedLog.i("split action bar hidden")
+    }
         XposedBridge.hookAllMethods(
             activityClass, "onOptionsItemSelected",
             object : XC_MethodHook() {

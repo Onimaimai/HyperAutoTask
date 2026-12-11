@@ -21,9 +21,10 @@ public class ScriptConditionItem extends TaskItem {
     public String getExpr() { return expr; }
     public void setExpr(String e) { expr = e; }
 
-    @Override public int b() { return ScriptSupport.hostIcon(); }
-    @Override public int c() { return ScriptSupport.hostIcon(); }
-    @Override public int i() { return ScriptSupport.hostIcon(); }
+    /** 与宿主原生条目一致的彩色图标（下次刷新取灰版，列表里已用过的项自动变灰）。 */
+    @Override public int b() { return ScriptSupport.hostIcon("auto_task_icon_custom_time", false); }
+    @Override public int c() { return ScriptSupport.hostIcon("auto_task_icon_custom_time", false); }
+    @Override public int i() { return ScriptSupport.hostIcon("auto_task_icon_custom_time", true); }
     @Override public String e() { return "key_hat_script_condition_item"; }
     @Override public boolean l() { return true; }
 

@@ -100,22 +100,42 @@ public final class ScriptSupport {
 
     public static void bind(Context ctx) { lastCtx = ctx.getApplicationContext(); }
 
-    /** 缓存的图标资源 id；0 表示还没解析出来。 */
-    private static volatile int iconId = -1;
+    /** 缓存的图标资源 id；key = 资源名 + 是否灰版。 */
+    private static final Map<String, Integer> ICON_CACHE = new HashMap<>();
 
     /**
-     * 宿主自己的 TaskItem 图标资源 id。
+     * 宿主自带的 drawable，按名字取。
      *
      * 为什么必须有：宿主的 AddConditionFragment.Q0 / AddResultFragment.s1 会拿每个 TaskItem 的
-     * c()/i() 去 Preference#setIcon(int)，androidx 的 setIcon 直接 mContext.getDrawable(id)，
-     * id 为 0 会抛 Resources$NotFoundException，把整个「添加条件 / 添加结果」页面打崩。
-     * 所以这里必须返回宿主资源表里真实存在的 drawable。
+     * c()/i() 去 Preference#setIcon(int)，androidx 直接 getDrawable(id)，id 为 0 会抛
+     * Resources$NotFoundException，把整个「添加条件 / 添加结果」页面打崩。
+     * 所以必须返回宿主资源表里真实存在的图标。
      *
-     * 解析顺序：h2.n(key) 的 default 图标 → 宿主 FlashlightResultItem.c() → framework 的 ic_menu_manage。
+     * 名字取不到时退回宿主 h2.n(key) 的 default 图标，再退回 framework 的 ic_menu_manage。
      */
-    public static int hostIcon() {
-        int cached = iconId;
-        if (cached >= 0) return cached;
+    public static int hostIcon(String name, boolean grey) {
+        String key = name + (grey ? "@grey" : "");
+        Integer cached = ICON_CACHE.get(key);
+        if (cached != null) return cached;
+        int id = 0;
+        Context ctx = appCtx();
+        if (ctx != null) {
+            try {
+                id = ctx.getResources().getIdentifier(name + (grey ? "_grey" : ""), "drawable", ctx.getPackageName());
+            } catch (Throwable ignored) {
+            }
+        }
+        if (id == 0) id = fallbackIcon();
+        if (id == 0) return 0;
+        ICON_CACHE.put(key, id);
+        android.util.Log.i("HyperAutoTask", "icon " + key + " -> 0x" + Integer.toHexString(id));
+        return id;
+    }
+
+    /** 宿主 h2.n(key) 的默认图标，再不行用宿主手电筒项，最后 framework 兜底。 */
+    private static int fallbackIcon() {
+        Integer cached = ICON_CACHE.get("#fallback");
+        if (cached != null) return cached;
         int id = 0;
         try {
             Class<?> h2 = Class.forName("m6.h2");
@@ -132,14 +152,36 @@ public final class ScriptSupport {
         }
         if (id == 0) {
             try {
-                Context ctx = lastCtx;
+                Context ctx = appCtx();
                 if (ctx != null) id = ctx.getResources().getIdentifier("ic_menu_manage", "drawable", "android");
             } catch (Throwable ignored) {
             }
         }
-        if (id == 0) return 0;
-        iconId = id;
-        android.util.Log.i("HyperAutoTask", "host icon resolved: 0x" + Integer.toHexString(id));
+        if (id != 0) ICON_CACHE.put("#fallback", id);
         return id;
+    }
+
+    /** 宿主 Application：UI 路径（编辑页）不会先 bind，所以这里多几条兜底。 */
+    private static Context appCtx() {
+        Context c = lastCtx;
+        if (c != null) return c;
+        try {
+            Class<?> at = Class.forName("android.app.ActivityThread");
+            Object app = at.getMethod("currentApplication").invoke(null);
+            if (app instanceof Context) {
+                c = ((Context) app).getApplicationContext();
+            }
+        } catch (Throwable ignored) {
+        }
+        if (c == null) {
+            try {
+                Class<?> sc = Class.forName("com.miui.securitycenter.Application");
+                Object app = sc.getMethod("B").invoke(null);
+                if (app instanceof Context) c = (Context) app;
+            } catch (Throwable ignored) {
+            }
+        }
+        if (c != null) lastCtx = c;
+        return c;
     }
 }
