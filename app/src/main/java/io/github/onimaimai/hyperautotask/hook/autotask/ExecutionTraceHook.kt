@@ -2,6 +2,7 @@ package io.github.onimaimai.hyperautotask.hook.autotask
 
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedHelpers
+import io.github.onimaimai.hyperautotask.util.HostInfo
 import io.github.onimaimai.hyperautotask.util.XposedLog
 
 /**
@@ -16,10 +17,10 @@ import io.github.onimaimai.hyperautotask.util.XposedLog
  * hook 点（安全服务 13.6.5 静态确认）：hj.a#a(String) 为持久化写入入口，实例字段 a 为 logger 名。
  */
 object ExecutionTraceHook {
-    private const val LOGGER_CLASS = "hj.a"
     private const val FLOW_LOG_NAME = "task_flow.log"
 
     fun install(logger: Class<*>) {
+        assert(logger.name == HostInfo.LOGGER_CLASS)
         XposedHelpers.findAndHookMethod(
             logger, "a", String::class.java,
             object : XC_MethodHook() {

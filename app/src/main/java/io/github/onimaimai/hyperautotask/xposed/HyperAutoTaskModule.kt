@@ -54,8 +54,8 @@ class HyperAutoTaskModule : IXposedHookLoadPackage {
         // 宿主安装包里的类名是加密的，真正的方法表在运行时才还原，attach 阶段还查不到目标类。
         // 因此不在固定时机安装，而是监听类加载：目标类第一次被加载出来时立即挂钩。
         installWhenLoaded(
-            HostInfo.LOGGER_CLASS to { ExecutionTraceHook.install(it) },
-            HostInfo.DB_HELPER_CLASS to { TaskStateHook.install(it) },
+            HostInfo.LOGGER_CLASS to { cls: Class<*> -> ExecutionTraceHook.install(cls) },
+            HostInfo.DB_HELPER_CLASS to { cls: Class<*> -> TaskStateHook.install(cls) },
         )
     }
 

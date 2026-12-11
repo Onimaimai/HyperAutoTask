@@ -16,6 +16,9 @@ object HostInfo {
     /** 新版自动任务数据库帮助类 NewAutoTaskDBHelper。 */
     const val DB_HELPER_CLASS = "h6.c"
 
+    /** 宿主持久化日志器，#a(String) 为写入入口 */
+    const val LOGGER_CLASS = "hj.a"
+
     /** 任务实体类。 */
     const val TASK_BEAN_CLASS = "com.miui.autotask.bean.r"
 
