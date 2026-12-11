@@ -217,11 +217,11 @@ object DashboardLoader {
                 else -> null
             }
         }.getOrNull()
-        val base = LABELS[name] ?: runCatching<String> {
-            // key 是类名的 snake_case 形式，兜底时还原成类名，便于对照宿主代码
-            name.split('_').joinToString("") { part -> part.replaceFirstChar { it.titlecase() } }
-        }
-        return detail()?.let { "$base $it" } ?: base
+        // key 是类名的 snake_case 形式，兜底时还原成类名，便于对照宿主代码
+        val fallback: String = name.split('_').joinToString("") { part -> part.replaceFirstChar { it.titlecase() } }
+        val base: String = LABELS[name] ?: fallback
+        val extra: String? = detail()
+        return if (extra.isNullOrBlank()) base else "$base $extra"
     }
 
     private val LABELS: Map<String, String> = mapOf(
