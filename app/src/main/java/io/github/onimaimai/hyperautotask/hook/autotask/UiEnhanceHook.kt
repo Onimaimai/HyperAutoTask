@@ -441,6 +441,8 @@ object UiEnhanceHook {
         }
         val shown = picked.takeLast(30)
         val body = if (shown.isEmpty()) "暂无记录" else shown.joinToString("\n\n") { prettyTraceLine(it.text, it.t) }
+        XposedLog.i("history title=${title ?: "?"} uuid=$uuid total=${rows.size} matched=${picked.size}")
+        shown.takeLast(6).forEach { XposedLog.i("history row: ${prettyTraceLine(it.text, it.t)}") }
         val more = picked.size - shown.size
         showDialog(activity, "执行记录「${title ?: "未命名任务"}」" + (if (more > 0) "（最近 ${shown.size} 条，共 ${picked.size} 条）" else ""), body)
     }
