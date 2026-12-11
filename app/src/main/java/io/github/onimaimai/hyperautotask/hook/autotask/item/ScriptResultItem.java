@@ -38,7 +38,8 @@ public class ScriptResultItem extends TaskItem {
 
     @Override public String g() {
         if (label != null && !label.isEmpty()) return label;
-        return describe(cmd);
+        if (cmd == null || cmd.trim().isEmpty()) return "脚本动作";
+        return "脚本动作：" + describe(cmd);
     }
 
     @Override public String h() { return g(); }

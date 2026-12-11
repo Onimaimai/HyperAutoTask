@@ -29,7 +29,8 @@ public class ScriptConditionItem extends TaskItem {
 
     @Override public String g() {
         if (label != null && !label.isEmpty()) return label;
-        return "变量：" + expr;
+        if (expr == null || expr.trim().isEmpty()) return "变量条件";
+        return "变量条件：" + expr;
     }
 
     @Override public String h() { return g(); }
