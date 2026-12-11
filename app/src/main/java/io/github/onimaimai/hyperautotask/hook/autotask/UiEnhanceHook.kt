@@ -263,6 +263,12 @@ object UiEnhanceHook {
                         menu.add(Menu.NONE, ID_ENABLE_ALL, 20, "全部启用")
                         menu.add(Menu.NONE, ID_DISABLE_ALL, 21, "全部停用")
                         menu.add(Menu.NONE, ID_IMPORT, 22, "导入")
+                        // 调试：确认菜单项加到了哪个 Menu 对象里，以及它们是否会被显示
+                        val dump = (0 until menu.size()).joinToString(" ") { i ->
+                            val mi = menu.getItem(i)
+                            "${i}:${mi.title}(0x${Integer.toHexString(mi.itemId)},${if (mi.isVisible) "vis" else "hid"},${if (mi.requiresActionButton()) "action" else "never"})"
+                        }
+                        XposedLog.i("options menu now: $dump")
                     }.onFailure { XposedLog.e("append options menu failed", it) }
                 }
             },
