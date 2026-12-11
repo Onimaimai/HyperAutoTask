@@ -215,10 +215,10 @@ object UiEnhanceHook {
             minHeight = 300
             setPadding(60, 30, 60, 30)
         }
-        val vars = runCatching {
+        val vars: Map<String, String> = runCatching {
             val sup = Class.forName(ScriptItemHook.SUPPORT_CLASS, false, ScriptItemHook.resultClass!!.classLoader)
             @Suppress("UNCHECKED_CAST")
-            (XposedHelpers.callStaticMethod(sup, "allVars") as? Map<String, String>)?.orEmpty()
+            (XposedHelpers.callStaticMethod(sup, "allVars") as? Map<String, String>).orEmpty()
         }.getOrDefault(emptyMap())
         val help = buildString {
             append(if (isResult) "每行一条指令：\n" else "比较变量：<名> <eq|ne|gt|ge|lt|le> <值>\n")
