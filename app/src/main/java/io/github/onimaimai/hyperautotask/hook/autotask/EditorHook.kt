@@ -60,7 +60,7 @@ object EditorHook {
             h2, method,
             object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
-                    val map = param.result as? Map<String, List<String>> ?: return
+                    val map = param.result as? Map<String, MutableList<String>> ?: return
                     val list = map[category] ?: return
                     if (!list.contains(key)) list.add(key)
                 }
