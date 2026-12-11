@@ -92,10 +92,10 @@ fun TasksTab(
             val result = withContext(Dispatchers.IO) { runCatching { DashboardLoader.sendTaskCommand(cmd, uuid) } }
             val r = result.getOrNull()
             message = when {
-                result.isFailure -> "$verb失败：${result.exceptionOrNull()?.message ?: "指令写入出错"}"
-                r?.consumed == true -> "已发送$verb指令，宿主已接收"
+                result.isFailure -> "${verb}失败：${result.exceptionOrNull()?.message ?: "指令写入出错"}"
+                r?.consumed == true -> "已发送${verb}指令，宿主已接收"
                 r?.written == true -> "指令已写入，但宿主未接收（模块是否已注入？）"
-                else -> "$verb失败：无法写入指令文件"
+                else -> "${verb}失败：无法写入指令文件"
             }
             busy = false
             if (r?.consumed == true) delay(600)

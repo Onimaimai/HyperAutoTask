@@ -217,7 +217,7 @@ object DashboardLoader {
                 else -> null
             }
         }.getOrNull()
-        val base = LABELS[name] ?: runCatching {
+        val base = LABELS[name] ?: runCatching<String> {
             // key 是类名的 snake_case 形式，兜底时还原成类名，便于对照宿主代码
             name.split('_').joinToString("") { part -> part.replaceFirstChar { it.titlecase() } }
         }

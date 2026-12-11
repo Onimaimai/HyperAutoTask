@@ -115,7 +115,7 @@ fun MainScreen() {
         } else {
             PullToRefresh(
                 isRefreshing = refreshing,
-                onRefresh = onRefresh,
+                onRefresh = { onRefresh() },
                 modifier = listModifier,
             ) {
                 RecordsTab(state)
