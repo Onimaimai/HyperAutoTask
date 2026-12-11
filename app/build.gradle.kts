@@ -33,8 +33,8 @@ android {
         applicationId = "io.github.onimaimai.hyperautotask"
         minSdk = 29
         targetSdk = 36
-        versionCode = 8
-        versionName = "1.5.2"
+        versionCode = 9
+        versionName = "1.6.0"
     }
 
     buildFeatures {

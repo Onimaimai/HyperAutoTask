@@ -11,7 +11,8 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam
 import io.github.onimaimai.hyperautotask.hook.autotask.CommandChannel
 import io.github.onimaimai.hyperautotask.hook.autotask.EditorHook
 import io.github.onimaimai.hyperautotask.hook.autotask.ExecutionTraceHook
-import io.github.onimaimai.hyperautotask.hook.autotask.ScriptItemHook
+import io.github.onimaimai.hyperautotask.hook.autotask.HostItemHook
+import io.github.onimaimai.hyperautotask.hook.autotask.TriggerBridge
 import io.github.onimaimai.hyperautotask.hook.autotask.TaskStateHook
 import io.github.onimaimai.hyperautotask.hook.autotask.UiEnhanceHook
 import io.github.onimaimai.hyperautotask.util.HostInfo
@@ -27,7 +28,10 @@ import io.github.onimaimai.hyperautotask.util.XposedLog
  */
 class HyperAutoTaskModule : IXposedHookLoadPackage, IXposedHookZygoteInit {
 
-    /** 模块 APK 路径，由 LSPosed 在 zygote 阶段给出；脚本项需要读它里面的 classes.dex。 */
+    /** 宿主读库时把 key 翻译成 Class 的入口（m6.h2#h），模块条件靠它还原。 */
+    private const val KEY_MAPPER_CLASS = "m6.h2"
+
+    /** 模块 APK 路径，由 LSPosed 在 zygote 阶段给出；模块条件需要读它里面的 classes.dex。 */
     @Volatile private var moduleApk: String? = null
 
     override fun initZygote(startupParam: IXposedHookZygoteInit.StartupParam) {
@@ -72,20 +76,23 @@ class HyperAutoTaskModule : IXposedHookLoadPackage, IXposedHookZygoteInit {
                 HostInfo.LOGGER_CLASS to { cls: Class<*> -> ExecutionTraceHook.install(cls) },
                 HostInfo.DB_HELPER_CLASS to { cls: Class<*> -> TaskStateHook.install(cls) },
                 // 引擎单例类加载后，开始轮询指令通道（运行 / 启用 / 停用）
-                HostInfo.ENGINE_CLASS to { cls: Class<*> -> CommandChannel.install(cls) },
-                // 读库反序列化入口：含脚本项的任务靠它找回类，必须在引擎首次读库前挂好
-                ScriptItemHook.KEY_MAPPER_CLASS to { cls: Class<*> ->
+                HostInfo.ENGINE_CLASS to { cls: Class<*> ->
+                    CommandChannel.install(cls)
+                    TriggerBridge.install(ctx, cls.classLoader)
+                },
+                // 读库反序列化入口：带模块触发条件的任务靠它找回类，必须在引擎首次读库前挂好
+                KEY_MAPPER_CLASS to { cls: Class<*> ->
                     val apk = moduleApk
-                    if (apk != null) ScriptItemHook.install(cls.classLoader, apk)
+                    if (apk != null) HostItemHook.install(cls.classLoader, apk)
                 },
             )
         } else {
             // 主进程：直接在宿主原版「我的任务」页面里增强，不另起界面
             installWhenLoaded(
-                ScriptItemHook.KEY_MAPPER_CLASS to { cls: Class<*> ->
+                KEY_MAPPER_CLASS to { cls: Class<*> ->
                     val apk = moduleApk
-                    if (apk != null) ScriptItemHook.install(cls.classLoader, apk)
-                    // 原版编辑页的「添加条件 / 添加结果」列表：追加模块的类型
+                    if (apk != null) HostItemHook.install(cls.classLoader, apk)
+                    // 原版编辑页的「添加条件」列表：追加模块的触发条件
                     EditorHook.installCatalog(cls)
                 },
                 // 编辑页里点击已有脚本条目时弹模块的输入框
