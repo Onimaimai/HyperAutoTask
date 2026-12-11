@@ -230,15 +230,21 @@ object UiEnhanceHook {
         XposedLog.i("UI enhance hooks installed (TaskManagerActivity)")
     }
 
-    /** 把底部溢出栏（id=split_action_bar）及其外层容器一起隐藏。 */
+    /**
+     * 把底部溢出栏（id=split_action_bar）藏掉。
+     * 只动它自己：它的父级同时装着 ActionBar 和内容区，动父级会整页白屏（已实测踩过）。
+     */
     private fun hideSplitActionBar(activity: android.app.Activity) {
         val res = activity.resources
         val id = res.getIdentifier("split_action_bar", "id", activity.packageName)
         if (id == 0) return
         val bar = activity.window?.decorView?.findViewById<android.view.View>(id) ?: return
         if (bar.visibility == android.view.View.GONE) return
-        (bar.parent as? android.view.View)?.visibility = android.view.View.GONE
         bar.visibility = android.view.View.GONE
+        bar.layoutParams?.let {
+            it.height = 0
+            bar.layoutParams = it
+        }
         XposedLog.i("split action bar hidden")
     }
 
