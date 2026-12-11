@@ -266,7 +266,7 @@ object UiEnhanceHook {
                         // 调试：确认菜单项加到了哪个 Menu 对象里，以及它们是否会被显示
                         val dump = (0 until menu.size()).joinToString(" ") { i ->
                             val mi = menu.getItem(i)
-                            "${i}:${mi.title}(0x${Integer.toHexString(mi.itemId)},${if (mi.isVisible) "vis" else "hid"},${if (mi.requiresActionButton()) "action" else "never"})"
+                            "${i}:${mi.title}(0x${Integer.toHexString(mi.itemId)},${if (mi.isVisible) "vis" else "hid"},${if (mi.isActionViewExpanded) "exp" else "-"})"
                         }
                         XposedLog.i("options menu now: $dump")
                     }.onFailure { XposedLog.e("append options menu failed", it) }
