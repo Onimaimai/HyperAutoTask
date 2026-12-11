@@ -17,3 +17,6 @@ signing.properties
 app/build/
 build/
 .kotlin/
+
+# CI artifact 下载缓存
+/dist/
