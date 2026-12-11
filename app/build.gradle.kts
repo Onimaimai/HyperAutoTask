@@ -98,7 +98,8 @@ android {
 // 桩不打包进 APK；运行时由 ScriptItemHook 用宿主 ClassLoader 重新定义脚本项，使父类绑定宿主真实 TaskItem。
 val compileHostStub by tasks.registering(JavaCompile::class) {
     source(fileTree("src/stub/java"))
-    classpath = files(android.bootClasspath)
+    // AGP 9 不再在 ApplicationExtension 上暴露 bootClasspath，sdkComponents 才是稳定入口
+    classpath = files(androidComponents.sdkComponents.bootClasspath)
     destinationDirectory.set(layout.buildDirectory.dir("intermediates/hostStub/classes"))
     sourceCompatibility = "17"
     targetCompatibility = "17"
