@@ -199,7 +199,54 @@ object UiEnhanceHook {
         XposedHelpers.callMethod(builder, "show")
     }
 
-    /** 「编辑」：复现宿主点击条目的原逻辑（带 taskBean 打开 NewTaskActivity，等结果）。 */
+    fun installActivity(activityClass: Class<*>) {
+        assert(activityClass.name == HostInfo.TASK_MANAGER_ACTIVITY)
+        XposedBridge.hookAllMethods(
+            activityClass, "onCreateOptionsMenu",
+            object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    val menu = param.args[0] as? Menu ?: return
+                    runCatching {
+                        menu.add(Menu.NONE, ID_ENABLE_ALL, 20, "全部启用")
+                        menu.add(Menu.NONE, ID_DISABLE_ALL, 21, "全部停用")
+                        menu.add(Menu.NONE, ID_IMPORT, 22, "导入")
+                    }.onFailure { XposedLog.e("append options menu failed", it) }
+                }
+            },
+        )
+        XposedBridge.hookAllMethods(
+            activityClass, "onOptionsItemSelected",
+            object : XC_MethodHook() {
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    val item = param.args[0] as? MenuItem ?: return
+                    val id = item.itemId
+                    if (id != ID_IMPORT && id != ID_ENABLE_ALL && id != ID_DISABLE_ALL) return
+                    param.result = true
+                    val activity = param.thisObject as? android.app.Activity ?: return
+                    runCatching {
+                        if (id == ID_IMPORT) {
+                            importFromClipboard(activity)
+                        } else {
+                            // 「我的任务」页在 ViewPager 的第 2 个位置
+                            val pager = mineFragmentOf(activity)
+                            if (pager == null) {
+                                toast("请先切到「我的任务」页")
+                            } else {
+                                setEnabledAll(pager, id == ID_ENABLE_ALL)
+                            }
+                        }
+                    }.onFailure {
+                        XposedLog.e("options action $id failed", it)
+                        toast("操作失败：${it.javaClass.simpleName}")
+                    }
+                }
+            },
+        )
+        XposedLog.i("UI enhance hooks installed (TaskManagerActivity)")
+    }
+
+    // ---------------------------------------------------------------- 页面与数据访问
+
     private fun fragmentOf(callback: Any, fragmentClass: Class<*>): Any? {
         runCatching { XposedHelpers.getObjectField(callback, "this$0") }.getOrNull()?.let { return it }
         // 兜底：遍历字段找 Fragment 类型的实例
