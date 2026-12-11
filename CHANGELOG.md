@@ -2,6 +2,17 @@
 
 本文件记录每个版本的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.5.0] - 2026-12-11
+
+### Added
+- **脚本动作**：在任务里追加模块自定义的动作，每行一条指令，支持 `toast:<文字>`、`setvar:<名>=<值>`、`broadcast:<action>[;k=v]...`；动作文本里可用 `${名}` 引用变量（支持 `${名:-默认值}`）。
+- **变量条件**：以 `变量名 eq|ne|gt|ge|lt|le 值` 作为任务的附加闸门，与原生条件一起「与」评估。
+- 任务点击菜单新增「添加脚本动作」「添加变量条件」，输入后直接写回该任务；对话框会列出当前已有变量。
+- 变量保存在宿主 `files/hyperautotask/vars.json`，主进程与 `:remote` 引擎进程共享。
+
+### Changed
+- 自定义动作 / 条件以宿主 `TaskItem` 子类形式接入：读库时挂钩 `m6.h2.h(key)` 返回模块类，引擎执行、复制、导出等原生流程均可直接使用。
+
 ## [1.4.0] - 2026-12-11
 
 ### Added

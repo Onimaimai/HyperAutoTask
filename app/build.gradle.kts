@@ -33,8 +33,8 @@ android {
         applicationId = "io.github.onimaimai.hyperautotask"
         minSdk = 29
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.4.0"
+        versionCode = 6
+        versionName = "1.5.0"
     }
 
     buildFeatures {
@@ -94,8 +94,27 @@ android {
     }
 }
 
+// 把 src/stub 下的宿主类桩（TaskItem 等）编成 jar，仅供 compileOnly。
+// 桩不打包进 APK；运行时由 ScriptItemHook 用宿主 ClassLoader 重新定义脚本项，使父类绑定宿主真实 TaskItem。
+val compileHostStub by tasks.registering(JavaCompile::class) {
+    source(fileTree("src/stub/java"))
+    classpath = files(android.bootClasspath)
+    destinationDirectory.set(layout.buildDirectory.dir("intermediates/hostStub/classes"))
+    sourceCompatibility = "17"
+    targetCompatibility = "17"
+}
+
+val hostStubJar by tasks.registering(Jar::class) {
+    archiveFileName.set("host-stub.jar")
+    destinationDirectory.set(layout.buildDirectory.dir("generated/hostStub"))
+    from(compileHostStub)
+}
+
 dependencies {
     compileOnly(libs.xposed.api)
+
+    // 宿主类的编译期桩：只参与编译，不打进 APK（见上方 hostStubJar 任务）。
+    compileOnly(hostStubJar)
 
     implementation(libs.miuix.ui)
     implementation(libs.miuix.preference)

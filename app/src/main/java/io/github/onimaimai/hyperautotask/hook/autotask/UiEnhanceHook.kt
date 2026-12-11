@@ -60,7 +60,7 @@ object UiEnhanceHook {
     private const val CLICK_CLASS = "${HostInfo.MINE_FRAGMENT}\$b"
 
     /** 点击条目弹出的任务菜单项。 */
-    private val TASK_MENU_ITEMS = arrayOf("立即运行", "创建副本", "执行记录", "编辑")
+    private val TASK_MENU_ITEMS = arrayOf("立即运行", "创建副本", "执行记录", "添加脚本动作", "添加变量条件", "编辑")
 
     /** 动作行与执行记录相隔多久以内算同一次执行。 */
     private const val EXECUTE_WINDOW_MS = 10_000L
@@ -176,7 +176,9 @@ object UiEnhanceHook {
                         0 -> runOne(fragment, bean)
                         1 -> duplicateOne(fragment, bean)
                         2 -> showHistory(fragment, bean)
-                        3 -> openEditor(fragment, position)
+                        3 -> promptScript(fragment, bean, isResult = true)
+                        4 -> promptScript(fragment, bean, isResult = false)
+                        5 -> openEditor(fragment, position)
                     }
                 }.onFailure {
                     XposedLog.e("task menu action $which failed", it)
@@ -194,6 +196,86 @@ object UiEnhanceHook {
         val dialog = XposedHelpers.callMethod(builder, "create")
         XposedHelpers.callMethod(dialog, "show")
         dialog.dumpTree("task menu")
+    }
+
+    // ---------------------------------------------------------------- 脚本动作 / 变量条件
+
+    /**
+     * 弹输入框，把一条脚本动作或变量条件追加到该任务，然后走与「保存」一致的落库路径。
+     * 新实例必须来自 ScriptItemHook 持有的（宿主 loader 树里的）类，否则 Gson 还原时对不上。
+     */
+    private fun promptScript(fragment: Any, bean: Any, isResult: Boolean) {
+        if (ScriptItemHook.resultClass == null) {
+            toast("脚本能力尚未就绪，请稍后重试")
+            return
+        }
+        val activity = fragmentActivity(fragment)
+        val input = android.widget.EditText(activity).apply {
+            hint = if (isResult) "toast:你好\nsetvar:mode=work\nbroadcast:com.x.Y;k=v" else "mode eq work"
+            minHeight = 300
+            setPadding(60, 30, 60, 30)
+        }
+        val vars = runCatching {
+            val sup = Class.forName(ScriptItemHook.SUPPORT_CLASS, false, ScriptItemHook.resultClass!!.classLoader)
+            @Suppress("UNCHECKED_CAST")
+            (XposedHelpers.callStaticMethod(sup, "allVars") as? Map<String, String>)?.orEmpty()
+        }.getOrDefault(emptyMap())
+        val help = buildString {
+            append(if (isResult) "每行一条指令：\n" else "比较变量：<名> <eq|ne|gt|ge|lt|le> <值>\n")
+            if (vars.isNotEmpty()) {
+                append("\n当前变量：")
+                append(vars.entries.joinToString("  ") { "${it.key}=${it.value}" })
+            } else {
+                append("\n（暂无变量，可用 setvar:名=值 创建）")
+            }
+        }
+        showInputDialog(activity, if (isResult) "添加脚本动作「${titleOf(bean)}」" else "添加变量条件「${titleOf(bean)}」", help, input) { text ->
+            val text = text.trim()
+            if (text.isEmpty()) return@showInputDialog
+            val item = if (isResult) ScriptItemHook.newResult(text, "") else ScriptItemHook.newCondition(text, "")
+            val getter = if (isResult) "a" else "b"
+            val setter = if (isResult) "s" else "t"
+            @Suppress("UNCHECKED_CAST")
+            val list = ArrayList(XposedHelpers.callMethod(bean, getter) as List<Any?>)
+            list.add(item)
+            XposedHelpers.callMethod(bean, setter, list)
+            saveTask(hostContext(fragment.javaClass.classLoader), bean)
+            XposedLog.i("script ${if (isResult) "result" else "condition"} added to ${titleOf(bean)}: ${text.replace('\n', ' ')}")
+            toast("已添加，任务已重新保存")
+        }
+    }
+
+    /** 带输入框与说明文字的对话框；「添加」时回调输入内容。 */
+    private fun showInputDialog(activity: android.app.Activity, title: String, message: String, input: android.widget.EditText, onOk: (String) -> Unit) {
+        val loader = activity.classLoader
+        val builderClass = Class.forName("miuix.appcompat.app.AlertDialog\$Builder", false, loader)
+        val listenerClass = Class.forName("android.content.DialogInterface\$OnClickListener", false, loader)
+        val okListener = java.lang.reflect.Proxy.newProxyInstance(loader, arrayOf(listenerClass)) { _, _, _ ->
+            val text = input.text?.toString().orEmpty()
+            mainHandler.post {
+                runCatching { onOk(text) }
+                    .onFailure { XposedLog.e("script input failed", it); toast("操作失败：${it.javaClass.simpleName}") }
+            }
+            null
+        }
+        val cancelListener = java.lang.reflect.Proxy.newProxyInstance(loader, arrayOf(listenerClass)) { _, _, _ -> null }
+        val builder = XposedHelpers.newInstance(builderClass, activity)
+        XposedHelpers.callMethod(builder, "setTitle", title)
+        XposedHelpers.callMethod(builder, "setMessage", message)
+        // miuix 的 setView 重载不唯一，按参数里含 View 的那个匹配
+        val viewSetter = builderClass.methods.firstOrNull { m ->
+            m.name == "setView" && m.parameterTypes.size == 1 && android.view.View::class.java.isAssignableFrom(m.parameterTypes[0])
+        } ?: throw IllegalStateException("setView(View) not found")
+        viewSetter.invoke(builder, input)
+        fun setButton(name: String, text: String, l: Any) {
+            builderClass.methods.firstOrNull {
+                it.name == name && it.parameterTypes.size == 2 &&
+                    CharSequence::class.java.isAssignableFrom(it.parameterTypes[0]) && it.parameterTypes[1] == listenerClass
+            }?.invoke(builder, text, l) ?: throw IllegalStateException("$name(CharSequence, OnClickListener) not found")
+        }
+        setButton("setPositiveButton", "添加", okListener)
+        setButton("setNegativeButton", "取消", cancelListener)
+        XposedHelpers.callMethod(builder, "show")
     }
 
     /** 调试：把对话框里所有带文字的控件及其屏幕坐标写进模块日志，便于无帧时核对布局。 */

@@ -3,12 +3,14 @@ package io.github.onimaimai.hyperautotask.xposed
 import android.app.Application
 import android.content.Context
 import de.robv.android.xposed.IXposedHookLoadPackage
+import de.robv.android.xposed.IXposedHookZygoteInit
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
 import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam
 import io.github.onimaimai.hyperautotask.hook.autotask.CommandChannel
 import io.github.onimaimai.hyperautotask.hook.autotask.ExecutionTraceHook
+import io.github.onimaimai.hyperautotask.hook.autotask.ScriptItemHook
 import io.github.onimaimai.hyperautotask.hook.autotask.TaskStateHook
 import io.github.onimaimai.hyperautotask.hook.autotask.UiEnhanceHook
 import io.github.onimaimai.hyperautotask.util.HostInfo
@@ -22,7 +24,14 @@ import io.github.onimaimai.hyperautotask.util.XposedLog
  * AndroidAppHelper.currentApplication() 为 null，直接读版本号会得到 0。
  * 因此这里只做进程过滤，真正初始化推迟到 Application.attach 之后。
  */
-class HyperAutoTaskModule : IXposedHookLoadPackage {
+class HyperAutoTaskModule : IXposedHookLoadPackage, IXposedHookZygoteInit {
+
+    /** 模块 APK 路径，由 LSPosed 在 zygote 阶段给出；脚本项需要读它里面的 classes.dex。 */
+    @Volatile private var moduleApk: String? = null
+
+    override fun initZygote(startupParam: IXposedHookZygoteInit.StartupParam) {
+        moduleApk = startupParam.modulePath
+    }
 
     override fun handleLoadPackage(lpparam: LoadPackageParam) {
         if (lpparam.packageName != HostInfo.SECURITY_CENTER) return
@@ -63,10 +72,20 @@ class HyperAutoTaskModule : IXposedHookLoadPackage {
                 HostInfo.DB_HELPER_CLASS to { cls: Class<*> -> TaskStateHook.install(cls) },
                 // 引擎单例类加载后，开始轮询指令通道（运行 / 启用 / 停用）
                 HostInfo.ENGINE_CLASS to { cls: Class<*> -> CommandChannel.install(cls) },
+                // 读库反序列化入口：含脚本项的任务靠它找回类，必须在引擎首次读库前挂好
+                ScriptItemHook.KEY_MAPPER_CLASS to { cls: Class<*> ->
+                    val apk = moduleApk
+                    if (apk != null) ScriptItemHook.install(cls.classLoader, apk)
+                },
             )
         } else {
             // 主进程：直接在宿主原版「我的任务」页面里增强，不另起界面
             installWhenLoaded(
+                ScriptItemHook.KEY_MAPPER_CLASS to { cls: Class<*> ->
+                    val apk = moduleApk
+                    if (apk != null) ScriptItemHook.install(cls.classLoader, apk)
+                },
+                // UI 侧要在「我的任务」页新建脚本项，前提是脚本类已经被注入
                 HostInfo.MINE_FRAGMENT to { cls: Class<*> -> UiEnhanceHook.install(cls) },
                 HostInfo.TASK_MANAGER_ACTIVITY to { cls: Class<*> -> UiEnhanceHook.installActivity(cls) },
             )
