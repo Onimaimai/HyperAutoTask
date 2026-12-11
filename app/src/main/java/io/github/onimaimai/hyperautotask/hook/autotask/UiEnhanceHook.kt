@@ -60,7 +60,7 @@ object UiEnhanceHook {
     private const val CLICK_CLASS = "${HostInfo.MINE_FRAGMENT}\$b"
 
     /** 点击条目弹出的任务菜单项。 */
-    private val TASK_MENU_ITEMS = arrayOf("立即运行", "创建副本", "执行记录", "添加脚本动作", "添加变量条件", "编辑")
+    private val TASK_MENU_ITEMS = arrayOf("立即运行", "创建副本", "执行记录", "编辑")
 
     /** 动作行与执行记录相隔多久以内算同一次执行。 */
     private const val EXECUTE_WINDOW_MS = 10_000L
@@ -176,9 +176,7 @@ object UiEnhanceHook {
                         0 -> runOne(fragment, bean)
                         1 -> duplicateOne(fragment, bean)
                         2 -> showHistory(fragment, bean)
-                        3 -> promptScript(fragment, bean, isResult = true)
-                        4 -> promptScript(fragment, bean, isResult = false)
-                        5 -> openEditor(fragment, position)
+                        3 -> openEditor(fragment, position)
                     }
                 }.onFailure {
                     XposedLog.e("task menu action $which failed", it)
@@ -197,55 +195,44 @@ object UiEnhanceHook {
         XposedHelpers.callMethod(dialog, "show")
     }
 
-    // ---------------------------------------------------------------- 脚本动作 / 变量条件
+    // ---------------------------------------------------------------- 脚本动作 / 变量条件（由 EditorHook 在原版编辑页里调用）
 
     /**
-     * 弹输入框，把一条脚本动作或变量条件追加到该任务，然后走与「保存」一致的落库路径。
-     * 新实例必须来自 ScriptItemHook 持有的（宿主 loader 树里的）类，否则 Gson 还原时对不上。
+     * 弹输入框编辑一条脚本动作或变量条件，确认时回调输入内容。
+     * 对话框会列出当前已有变量，方便照着写 ${名}。
      */
-    private fun promptScript(fragment: Any, bean: Any, isResult: Boolean) {
-        if (ScriptItemHook.resultClass == null) {
-            toast("脚本能力尚未就绪，请稍后重试")
-            return
-        }
-        val activity = fragmentActivity(fragment)
+    fun promptScript(activity: android.app.Activity, isCondition: Boolean, initial: String, onOk: (String) -> Unit) {
         val input = android.widget.EditText(activity).apply {
-            hint = if (isResult) "toast:你好\nsetvar:mode=work\nbroadcast:com.x.Y;k=v" else "mode eq work"
+            hint = if (isCondition) "mode eq work" else "toast:你好\nsetvar:mode=work"
+            setText(initial)
             minHeight = 300
             setPadding(60, 30, 60, 30)
         }
         val vars: Map<String, String> = runCatching {
-            val sup = Class.forName(ScriptItemHook.SUPPORT_CLASS, false, ScriptItemHook.resultClass!!.classLoader)
+            val cls = ScriptItemHook.resultClass ?: return@runCatching emptyMap()
+            val sup = Class.forName(ScriptItemHook.SUPPORT_CLASS, false, cls.classLoader)
             @Suppress("UNCHECKED_CAST")
             (XposedHelpers.callStaticMethod(sup, "allVars") as? Map<String, String>).orEmpty()
         }.getOrDefault(emptyMap())
         val help = buildString {
-            if (isResult) {
-                append("每行一条指令：\\n")
+            if (isCondition) {
+                append("比较变量：<名> <eq|ne|gt|ge|lt|le> <值>\n")
+                append("变量条件只做闸门，需与至少一个原生条件（时间、Wi‑Fi 等）搭配才会触发。")
             } else {
-                append("比较变量：<名> <eq|ne|gt|ge|lt|le> <值>\\n")
-                append("变量条件只做闸门，需与至少一个原生条件（时间、Wi‑Fi 等）搭配才会触发。\\n")
+                append("每行一条指令：toast:文字  setvar:名=值  broadcast:action;k=v\n")
+                append("文本里可用 \${名} 引用变量，未定义的变量替换为空。")
             }
             if (vars.isNotEmpty()) {
-                append("\n当前变量：")
+                append("\n\n当前变量：")
                 append(vars.entries.joinToString("  ") { "${it.key}=${it.value}" })
             } else {
-                append("\n（暂无变量，可用 setvar:名=值 创建）")
+                append("\n\n（暂无变量，可用 setvar:名=值 创建）")
             }
         }
-        showInputDialog(activity, if (isResult) "添加脚本动作「${titleOf(bean)}」" else "添加变量条件「${titleOf(bean)}」", help, input) { text ->
+        showInputDialog(activity, if (isCondition) "变量条件" else "脚本动作", help, input) { text ->
             val text = text.trim()
             if (text.isEmpty()) return@showInputDialog
-            val item = if (isResult) ScriptItemHook.newResult(text, "") else ScriptItemHook.newCondition(text, "")
-            val getter = if (isResult) "a" else "b"
-            val setter = if (isResult) "s" else "t"
-            @Suppress("UNCHECKED_CAST")
-            val list = ArrayList(XposedHelpers.callMethod(bean, getter) as List<Any?>)
-            list.add(item)
-            XposedHelpers.callMethod(bean, setter, list)
-            saveTask(hostContext(fragment.javaClass.classLoader), bean)
-            XposedLog.i("script ${if (isResult) "result" else "condition"} added to ${titleOf(bean)}: ${text.replace('\n', ' ')}")
-            toast("已添加，任务已重新保存")
+            onOk(text)
         }
     }
 

@@ -9,6 +9,7 @@ import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
 import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam
 import io.github.onimaimai.hyperautotask.hook.autotask.CommandChannel
+import io.github.onimaimai.hyperautotask.hook.autotask.EditorHook
 import io.github.onimaimai.hyperautotask.hook.autotask.ExecutionTraceHook
 import io.github.onimaimai.hyperautotask.hook.autotask.ScriptItemHook
 import io.github.onimaimai.hyperautotask.hook.autotask.TaskStateHook
@@ -84,7 +85,13 @@ class HyperAutoTaskModule : IXposedHookLoadPackage, IXposedHookZygoteInit {
                 ScriptItemHook.KEY_MAPPER_CLASS to { cls: Class<*> ->
                     val apk = moduleApk
                     if (apk != null) ScriptItemHook.install(cls.classLoader, apk)
+                    // 原版编辑页的「添加条件 / 添加结果」列表：追加模块的类型
+                    EditorHook.installCatalog(cls)
                 },
+                // 编辑页里点击已有脚本条目时弹模块的输入框
+                EditorHook.EDIT_DISPATCHER_CLASS to { cls: Class<*> -> EditorHook.installEditDialogs(cls) },
+                EditorHook.ADD_CONDITION_PAGE to { cls: Class<*> -> EditorHook.installAddPages(cls.classLoader) },
+                EditorHook.ADD_RESULT_PAGE to { cls: Class<*> -> EditorHook.installAddPages(cls.classLoader) },
                 // UI 侧要在「我的任务」页新建脚本项，前提是脚本类已经被注入
                 HostInfo.MINE_FRAGMENT to { cls: Class<*> -> UiEnhanceHook.install(cls) },
                 HostInfo.TASK_MANAGER_ACTIVITY to { cls: Class<*> -> UiEnhanceHook.installActivity(cls) },
