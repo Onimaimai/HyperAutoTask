@@ -32,7 +32,7 @@ class HyperAutoTaskModule : IXposedHookLoadPackage {
             object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     val ctx = param.args[0] as Context
-                    runCatching { init(ctx, param.appInfo?.sourceDir) }.onFailure {
+                    runCatching { init(ctx) }.onFailure {
                         XposedLog.e("init failed", it)
                     }
                 }
