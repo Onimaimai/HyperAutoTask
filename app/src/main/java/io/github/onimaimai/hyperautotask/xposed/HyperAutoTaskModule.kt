@@ -29,7 +29,7 @@ import io.github.onimaimai.hyperautotask.util.XposedLog
 class HyperAutoTaskModule : IXposedHookLoadPackage, IXposedHookZygoteInit {
 
     /** 宿主读库时把 key 翻译成 Class 的入口（m6.h2#h），模块条件靠它还原。 */
-    private const val KEY_MAPPER_CLASS = "m6.h2"
+    private val KEY_MAPPER_CLASS = "m6.h2"
 
     /** 模块 APK 路径，由 LSPosed 在 zygote 阶段给出；模块条件需要读它里面的 classes.dex。 */
     @Volatile private var moduleApk: String? = null
