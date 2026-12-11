@@ -3,6 +3,7 @@ package io.github.onimaimai.hyperautotask.hook.autotask
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.text.format.DateFormat
 import android.util.Base64
 import android.view.ActionMode
 import android.view.Menu
