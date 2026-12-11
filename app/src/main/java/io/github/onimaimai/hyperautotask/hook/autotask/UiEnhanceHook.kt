@@ -47,11 +47,15 @@ object UiEnhanceHook {
     private const val ID_DISABLE = 0x7e010004
     private const val ID_EXPORT = 0x7e010005
     private const val ID_IMPORT = 0x7e010006
+    private const val ID_ENABLE_ALL = 0x7e010007
+    private const val ID_DISABLE_ALL = 0x7e010008
+    private const val ID_HISTORY = 0x7e010009
 
     private const val EXPORT_FORMAT = "hyperautotask"
     private const val EXPORT_VERSION = 1
 
     private const val CALLBACK_CLASS = "${HostInfo.MINE_FRAGMENT}\$c"
+    private const val TRACE_FILE = "hyperautotask_trace.jsonl"
     private const val CMD_FILE = "hyperautotask_cmd.json"
 
     fun install(fragmentClass: Class<*>) {
@@ -75,6 +79,7 @@ object UiEnhanceHook {
                         menu.add(Menu.NONE, ID_ENABLE, 12, "批量启用")
                         menu.add(Menu.NONE, ID_DISABLE, 13, "批量停用")
                         menu.add(Menu.NONE, ID_EXPORT, 14, "导出")
+                        menu.add(Menu.NONE, ID_HISTORY, 15, "执行记录")
                     }.onFailure { XposedLog.e("append action mode menu failed", it) }
                 }
             },
@@ -91,6 +96,7 @@ object UiEnhanceHook {
                         ID_ENABLE -> { f, _ -> setEnabledSelected(f, true) }
                         ID_DISABLE -> { f, _ -> setEnabledSelected(f, false) }
                         ID_EXPORT -> { f, _ -> exportSelected(f) }
+                        ID_HISTORY -> { f, _ -> showHistoryForSelected(f) }
                         else -> null
                     }
                     if (handler == null) return
@@ -122,8 +128,11 @@ object UiEnhanceHook {
             object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     val menu = param.args[0] as? Menu ?: return
-                    runCatching { menu.add(Menu.NONE, ID_IMPORT, 20, "导入") }
-                        .onFailure { XposedLog.e("append options menu failed", it) }
+                    runCatching {
+                        menu.add(Menu.NONE, ID_ENABLE_ALL, 20, "全部启用")
+                        menu.add(Menu.NONE, ID_DISABLE_ALL, 21, "全部停用")
+                        menu.add(Menu.NONE, ID_IMPORT, 22, "导入")
+                    }.onFailure { XposedLog.e("append options menu failed", it) }
                 }
             },
         )
@@ -132,14 +141,26 @@ object UiEnhanceHook {
             object : XC_MethodHook() {
                 override fun beforeHookedMethod(param: MethodHookParam) {
                     val item = param.args[0] as? MenuItem ?: return
-                    if (item.itemId != ID_IMPORT) return
+                    val id = item.itemId
+                    if (id != ID_IMPORT && id != ID_ENABLE_ALL && id != ID_DISABLE_ALL) return
                     param.result = true
                     val activity = param.thisObject as? android.app.Activity ?: return
-                    runCatching { importFromClipboard(activity) }
-                        .onFailure {
-                            XposedLog.e("import failed", it)
-                            toast("导入失败：${it.javaClass.simpleName}")
+                    runCatching {
+                        if (id == ID_IMPORT) {
+                            importFromClipboard(activity)
+                        } else {
+                            // 「我的任务」页在 ViewPager 的第 2 个位置
+                            val pager = mineFragmentOf(activity)
+                            if (pager == null) {
+                                toast("请先切到「我的任务」页")
+                            } else {
+                                setEnabledAll(pager, id == ID_ENABLE_ALL)
+                            }
                         }
+                    }.onFailure {
+                        XposedLog.e("options action $id failed", it)
+                        toast("操作失败：${it.javaClass.simpleName}")
+                    }
                 }
             },
         )
@@ -274,6 +295,12 @@ object UiEnhanceHook {
     private fun setEnabledSelected(fragment: Any, enabled: Boolean) {
         val tasks = selectedTasks(fragment)
         if (tasks.isEmpty()) return toast("请先选择任务")
+        applyEnabled(fragment, tasks, enabled)
+        toast("已${if (enabled) "启用" else "停用"} ${tasks.size} 个任务")
+    }
+
+    /** 与列表上拨动开关完全相同的三个调用：改内存值、写库、通知引擎重新注册。 */
+    private fun applyEnabled(fragment: Any, tasks: List<Any>, enabled: Boolean) {
         val loader = fragment.javaClass.classLoader
         val ctx = hostContext(loader)
         val helper = XposedHelpers.callStaticMethod(Class.forName(HostInfo.DB_HELPER_CLASS, false, loader), "o0")
@@ -284,7 +311,6 @@ object UiEnhanceHook {
             XposedHelpers.callStaticMethod(opsClass, "z", ctx, uuidOf(t), enabled)
         }
         notifyListChanged(fragment)
-        toast("已${if (enabled) "启用" else "停用"} ${tasks.size} 个任务")
     }
 
     private fun exportSelected(fragment: Any) {
@@ -332,6 +358,137 @@ object UiEnhanceHook {
         }
         toast(if (imported > 0) "已导入 $imported 个任务，切回「我的任务」即可看到" else "没有可导入的任务")
     }
+
+    // ---------------------------------------------------------------- 本轮新增：全部启停 / 执行记录
+
+    /** 从 Activity 里找到「我的任务」页：它是 ViewPager 里 tag=MineTaskFragment 的那一个。 */
+    private fun mineFragmentOf(activity: android.app.Activity): Any? = runCatching {
+        val fm = XposedHelpers.callMethod(activity, "getSupportFragmentManager")
+        XposedHelpers.callMethod(fm, "findFragmentByTag", "MineTaskFragment")
+    }.getOrNull()
+
+    /** 全部启用 / 全部停用：作用于列表里的全部任务，调用与单个开关完全相同。 */
+    private fun setEnabledAll(fragment: Any, enabled: Boolean) {
+        val tasks = tasksOf(fragment).filterNotNull().filter { uuidOf(it).isNotBlank() }
+        if (tasks.isEmpty()) {
+            toast("没有可操作的任务")
+            return
+        }
+        applyEnabled(fragment, tasks, enabled)
+        toast("已${if (enabled) "启用" else "停用"}全部 ${tasks.size} 个任务")
+    }
+
+    private fun showHistoryForSelected(fragment: Any) {
+        val tasks = selectedTasks(fragment)
+        if (tasks.isEmpty()) {
+            toast("请先选择任务")
+            return
+        }
+        // 多选时取第一个选中的任务
+        showHistory(fragment, tasks[0])
+    }
+
+    /**
+     * 按任务查看执行记录。记录文件在宿主 files/debug_log 下，由 :remote 进程的模块写入，
+     * UI 进程与它同属一个应用，可直接读。
+     * 归属规则：带 uuid= 的记录按 uuid 精确匹配；旧的不带 uuid 的 [CHECK] 行按任务名匹配。
+     */
+    private fun showHistory(fragment: Any, task: Any?) {
+        val activity = fragmentActivity(fragment)
+        val uuid = task?.let { uuidOf(it) }
+        val title = task?.let { titleOf(it) }
+        val loader = fragment.javaClass.classLoader
+        val ctx = hostContext(loader)
+        val lines = runCatching { readRecentTrace(ctx, 400) }.getOrDefault(emptyList())
+        if (lines.isEmpty()) {
+            showDialog(activity, "执行记录", "暂无记录", false)
+            return
+        }
+        // 把每行解析成 (时间, 文本)，按时间正序
+        data class Row(val t: Long, val text: String, val uuidInLine: String)
+        val rows = lines.map { json ->
+            val o = runCatching { JSONObject(json) }.getOrNull()
+            val detail = o?.optString("detail") ?: json
+            val m = Regex("uuid=([0-9a-fA-F-]{36})").find(detail)
+            Row(o?.optLong("t", 0L) ?: 0L, detail, m?.groupValues?.get(1) ?: "")
+        }.sortedBy { it.t }
+        val picked = ArrayList<Row>()
+        if (uuid.isNullOrBlank()) {
+            picked.addAll(rows)
+        } else {
+            // 不带 uuid 的 [EXECUTED] 动作行归属到它前面最近一条带 uuid 的记录（同一次执行）
+            var owner = ""
+            for (r in rows) {
+                if (r.uuidInLine.isNotBlank()) owner = r.uuidInLine
+                if (owner == uuid) picked.add(r)
+            }
+        }
+        val shown = picked.takeLast(30)
+        val body = if (shown.isEmpty()) "暂无记录" else shown.joinToString("\n\n") { prettyTraceLine(it.text, it.t) }
+        val more = picked.size - shown.size
+        showDialog(activity, "执行记录「$title」" + (if (more > 0) "（最近 ${shown.size} 条，共 ${picked.size} 条）" else ""), body, false)
+    }
+
+    /** 从后往前读最近的若干行，再按时间正序返回。 */
+    private fun readRecentTrace(ctx: Context, limit: Int): List<String> {
+        val file = File(ctx.filesDir, "debug_log").resolve(TRACE_FILE)
+        if (!file.exists()) return emptyList()
+        val out = ArrayList<String>()
+        file.bufferedReader().use { r ->
+            var line = r.readLine()
+            while (line != null) {
+                if (line.isNotBlank()) out.add(line)
+                line = r.readLine()
+            }
+        }
+        return out.takeLast(limit).reversed()
+    }
+
+    private fun prettyTraceLine(detail0: String, time: Long): String {
+        val detail = detail0
+        val type = when {
+            detail.startsWith("[EXECUTED]") -> "execute"
+            detail.startsWith("[CHECK]") -> "check"
+            detail.startsWith("uuid=") && detail.contains(" | 执行「") -> "run"
+            detail.startsWith("uuid=") && detail.contains(" | 手动运行「") -> "manual"
+            else -> "flow"
+        }
+        val label = when (type) {
+            "run" -> "执行"
+            "manual" -> "手动运行"
+            "execute" -> "动作"
+            "check" -> "条件检查"
+            "state" -> "状态"
+            else -> type
+        }
+        val timeText = runCatching {
+            DateFormat.format("MM-dd HH:mm:ss", time).toString()
+        }.getOrDefault("")
+        val text = detail
+            .replace(Regex("^\\[CHECK] "), "")
+            .replace(Regex("^\\[EXECUTED] "), "")
+            .replace(Regex("uuid=[0-9a-f-]{36} "), "")
+            .replace(" | ", "：")
+        return "[$timeText] $label：$text"
+    }
+
+    private fun showDialog(activity: android.app.Activity, title: String, message: String, all: Boolean) {
+        val loader = activity.classLoader
+        val builderClass = Class.forName("miuix.appcompat.app.AlertDialog\$Builder", false, loader)
+        val builder = XposedHelpers.newInstance(builderClass, activity)
+        XposedHelpers.callMethod(builder, "setTitle", title)
+        XposedHelpers.callMethod(builder, "setMessage", message)
+        val cancelClass = Class.forName("android.content.DialogInterface\$OnClickListener", false, loader)
+        XposedHelpers.callMethod(
+            builder, "setNegativeButton", "关闭",
+            java.lang.reflect.Proxy.newProxyInstance(loader, arrayOf(cancelClass)) { _, _, _ -> null },
+        )
+        XposedHelpers.callMethod(builder, "show")
+    }
+
+    private fun fragmentActivity(fragment: Any): android.app.Activity =
+        XposedHelpers.callMethod(fragment, "getActivity") as? android.app.Activity
+            ?: throw IllegalStateException("fragment not attached")
 
     // ---------------------------------------------------------------- 持久化
 

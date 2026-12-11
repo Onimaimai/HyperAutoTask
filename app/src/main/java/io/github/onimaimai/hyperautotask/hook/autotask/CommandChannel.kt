@@ -3,6 +3,8 @@ package io.github.onimaimai.hyperautotask.hook.autotask
 import android.app.AndroidAppHelper
 import android.os.Handler
 import android.os.Looper
+import de.robv.android.xposed.XposedBridge
+import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedHelpers
 import io.github.onimaimai.hyperautotask.util.HostInfo
 import io.github.onimaimai.hyperautotask.util.XposedLog
@@ -30,6 +32,7 @@ object CommandChannel {
 
     fun install(engine: Class<*>) {
         assert(engine.name == HostInfo.ENGINE_CLASS)
+        installRunTrace(engine)
         val app = AndroidAppHelper.currentApplication()
         val dir = File(app.filesDir, "debug_log").apply { mkdirs() }
         val handler = Handler(Looper.getMainLooper())
@@ -73,6 +76,28 @@ object CommandChannel {
         }
     }
 
+    private var engineClass: Class<*>? = null
+
+    fun installRunTrace(engine: Class<*>) {
+        if (engineClass != null) return
+        engineClass = engine
+        // 引擎每次真正执行动作（n0）时记一条带 uuid 的记录；
+        // 宿主自己的 [EXECUTED] 流水不带任务名，按任务查看记录时无法归属。
+        XposedBridge.hookAllMethods(
+            engine, "n0",
+            object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    if (param.hasThrowable()) return
+                    val bean = param.args[0] ?: return
+                    TraceStore.record(
+                        TraceStore.Event("run", "uuid=${uuidOf(bean)} | 执行「${titleOf(bean)}」"),
+                    )
+                }
+            },
+        )
+        XposedLog.i("run trace installed")
+    }
+
     private fun manager(engine: Class<*>): Any = XposedHelpers.callStaticMethod(engine, "F0")
 
     private fun beanOf(mgr: Any, uuid: String): Any? {
@@ -83,6 +108,9 @@ object CommandChannel {
     private fun titleOf(bean: Any): String =
         runCatching { XposedHelpers.callMethod(bean, "m") as? String }.getOrNull() ?: "?"
 
+    private fun uuidOf(bean: Any): String =
+        runCatching { XposedHelpers.callMethod(bean, "n") as? String }.getOrNull() ?: ""
+
     /** 立即执行一次：走引擎的 n0(r)，与触发条件满足时是同一条路径（已处于执行态的任务会被重置）。 */
     private fun runTask(engine: Class<*>, uuid: String) {
         val mgr = manager(engine)
@@ -90,9 +118,9 @@ object CommandChannel {
             XposedLog.w("manual run: task not loaded uuid=$uuid")
             return
         }
-        XposedHelpers.callMethod(mgr, "n0", bean)
         XposedLog.i("manual run uuid=$uuid")
-        TraceStore.record(TraceStore.Event("state", "手动运行「${titleOf(bean)}」"))
+        TraceStore.record(TraceStore.Event("manual", "uuid=$uuid | 手动运行「${titleOf(bean)}」"))
+        XposedHelpers.callMethod(mgr, "n0", bean)
     }
 
     /**
