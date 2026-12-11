@@ -194,8 +194,9 @@ object UiEnhanceHook {
     private fun uuidOf(task: Any): String =
         runCatching { XposedHelpers.callMethod(task, "n") as? String }.getOrNull() ?: ""
 
+    /** 持久化的开关值：o() 即 c == 1。r() 只是多选态里的勾选标记。 */
     private fun isEnabled(task: Any): Boolean =
-        runCatching { XposedHelpers.callMethod(task, "r") as? Boolean }.getOrNull() == true
+        runCatching { XposedHelpers.callMethod(task, "o") as? Boolean }.getOrNull() == true
 
     private fun hostContext(loader: ClassLoader): Context =
         XposedHelpers.callStaticMethod(
@@ -259,7 +260,8 @@ object UiEnhanceHook {
             val copy = deepCopy(src) ?: continue
             XposedHelpers.callMethod(copy, "F", UUID.randomUUID().toString())
             XposedHelpers.callMethod(copy, "E", titleOf(src) + " 副本")
-            XposedHelpers.callMethod(copy, "C", false)
+            // 开关值来自 v(z) 写入的 int 字段（c()），不是 r() 返回的多选标记 b；写库 x0(r) 读的是前者
+            XposedHelpers.callMethod(copy, "v", false)
             saveTask(ctx, copy)
             list.add(0, copy)
             copied++
@@ -324,7 +326,7 @@ object UiEnhanceHook {
             val item = arr.optJSONObject(i) ?: continue
             val bean = decodeBean(item.optString("bean"), activity.classLoader) ?: continue
             XposedHelpers.callMethod(bean, "F", UUID.randomUUID().toString())
-            XposedHelpers.callMethod(bean, "C", item.optBoolean("enabled", false))
+            XposedHelpers.callMethod(bean, "v", item.optBoolean("enabled", false))
             saveTask(activity, bean)
             imported++
         }
