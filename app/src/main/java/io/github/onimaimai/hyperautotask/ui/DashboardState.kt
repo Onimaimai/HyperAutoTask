@@ -59,6 +59,11 @@ object DashboardLoader {
 
     fun clearTrace(): Boolean = RootShell.run("rm -f '${TraceStore.hostTraceFile().absolutePath}'")
 
+    /** 自动任务管理页未导出，普通 App 身份会被拒绝；模块已依赖 root，直接用 root 拉起。 */
+    fun openAutoTask(): Boolean = RootShell.run(
+        "am start -n ${HostInfo.SECURITY_CENTER}/${HostInfo.AUTOTASK_ACTIVITY}",
+    )
+
     fun restartHost(): Boolean = RootShell.run("am force-stop ${HostInfo.SECURITY_CENTER}")
 
     private fun parseActiveAt(info: String): Long =

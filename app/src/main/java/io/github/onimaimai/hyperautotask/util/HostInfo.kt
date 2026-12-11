@@ -7,6 +7,9 @@ package io.github.onimaimai.hyperautotask.util
 object HostInfo {
     const val SECURITY_CENTER = "com.miui.securitycenter"
 
+    /** 自动任务管理页（安全服务 13.6.5 静态确认，manifest 中声明为 exported=false 但同 uid 系统应用可拉起） */
+    const val AUTOTASK_ACTIVITY = "com.miui.powercenter.autotask.AutoTaskManageActivity"
+
     /** 自动任务引擎所在进程（AndroidManifest 中 provider/receiver 声明的 process）。 */
     const val PROCESS_REMOTE = "com.miui.securitycenter.remote"
 

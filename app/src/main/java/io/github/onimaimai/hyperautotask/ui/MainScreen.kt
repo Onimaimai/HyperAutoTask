@@ -1,6 +1,7 @@
 package io.github.onimaimai.hyperautotask.ui
 
 import android.content.Intent
+import android.provider.Settings
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -103,9 +104,18 @@ fun MainScreen() {
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { reload() }
 
+    /** 自动任务管理页未导出，普通 App 身份拉不起（实测 SecurityException），走 root 启动；失败时退回应用详情页。 */
     fun openHost() {
-        val intent = context.packageManager.getLaunchIntentForPackage(HostInfo.SECURITY_CENTER)
-        if (intent != null) context.startActivity(intent) else toast("未找到安全服务")
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { DashboardLoader.openAutoTask() }
+            if (!ok) {
+                runCatching {
+                    context.startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${HostInfo.SECURITY_CENTER}")),
+                    )
+                }.onFailure { toast("未找到自动任务页面") }
+            }
+        }
     }
 
     fun openRepo() {
@@ -453,6 +463,8 @@ private fun styleOf(type: String): EventStyle {
  */
 private data class ParsedEvent(val title: String, val lines: List<String>)
 
+private fun pkgOf(body: String): String? = Regex("pkg=(\\S+)").find(body)?.groupValues?.get(1)
+
 private fun parseEvent(event: TraceStore.Event): ParsedEvent {
     val raw = event.detail.trim()
     val body = raw.removePrefix("[EXECUTED]").removePrefix("[CHECK]").trim()
@@ -466,12 +478,19 @@ private fun parseEvent(event: TraceStore.Event): ParsedEvent {
         val lines = buildList {
             if (cond.isNotBlank()) add("条件：$cond")
             met?.let { add("结果：" + if (it == "true") "满足" else "不满足") }
-            if (cls != null && cls != cond) add("类型：$cls")
+            if (!cls.isNullOrBlank() && cls != cond) add("类型：$cls")
         }
         return ParsedEvent(if (task.isNotBlank()) "「$task」" else "条件检查", lines)
     }
     if (raw.startsWith("[EXECUTED]")) {
         val action = body.substringBefore(' ').ifBlank { body }
+        // 宿主动作类名 → 可读名称；未收录的保留原名
+        val readable = when {
+            action.startsWith("StartActivity") -> if (pkgOf(body) != null) "启动应用" else "打开页面"
+            action.startsWith("StartService") -> "启动服务"
+            action.startsWith("StartActivityResult") -> "启动应用"
+            else -> null
+        }
         val cls = body.split(' ').firstOrNull { it.startsWith("class=") }?.removePrefix("class=")?.removeSuffix("Item")
         val pkg = Regex("pkg=(\\S+)").find(body)?.groupValues?.get(1)
         val extra = body.replaceFirst(action, "").replace(Regex("\\s*(class|pkg|delay|met)=\\S+"), "").trim()
@@ -480,7 +499,7 @@ private fun parseEvent(event: TraceStore.Event): ParsedEvent {
             pkg?.let { add("目标：$it") }
             if (extra.isNotBlank() && extra != action) add("详情：$extra")
         }
-        return ParsedEvent(action.ifBlank { "执行动作" }, lines)
+        return ParsedEvent(readable ?: action.ifBlank { "执行动作" }, lines)
     }
     return ParsedEvent(body.substringBefore('\n').take(40), body.lines().drop(1).filter { it.isNotBlank() })
 }
