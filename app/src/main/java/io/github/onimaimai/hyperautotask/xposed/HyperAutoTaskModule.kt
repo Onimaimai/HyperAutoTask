@@ -32,7 +32,7 @@ class HyperAutoTaskModule : IXposedHookLoadPackage {
             object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     val ctx = param.args[0] as Context
-                    runCatching { init(ctx) }.onFailure {
+                    runCatching { init(ctx, param.appInfo?.sourceDir) }.onFailure {
                         XposedLog.e("init failed", it)
                     }
                 }
@@ -41,6 +41,7 @@ class HyperAutoTaskModule : IXposedHookLoadPackage {
     }
 
     private fun init(ctx: Context) {
+        val loader = ctx.classLoader
         val versionCode = hostVersionCode(ctx)
         XposedLog.i("loaded into ${ctx.packageName} process=${currentProcessName()} hostVersionCode=$versionCode")
         ModuleStatus.markActive(ctx, versionCode)
@@ -51,8 +52,8 @@ class HyperAutoTaskModule : IXposedHookLoadPackage {
         }
 
         val hooks: List<Pair<String, () -> Unit>> = listOf(
-            "ExecutionTrace" to { ExecutionTraceHook.install() },
-            "TaskState" to { TaskStateHook.install() },
+            "ExecutionTrace" to { ExecutionTraceHook.install(loader) },
+            "TaskState" to { TaskStateHook.install(loader) },
         )
         for ((name, installer) in hooks) {
             try {

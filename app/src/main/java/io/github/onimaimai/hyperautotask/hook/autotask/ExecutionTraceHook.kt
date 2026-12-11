@@ -19,7 +19,7 @@ object ExecutionTraceHook {
     private const val LOGGER_CLASS = "hj.a"
     private const val FLOW_LOG_NAME = "task_flow.log"
 
-    fun install() {
+    fun install(classLoader: ClassLoader) {
         val logger = XposedHelpers.findClass(LOGGER_CLASS, null)
 
         XposedHelpers.findAndHookMethod(
