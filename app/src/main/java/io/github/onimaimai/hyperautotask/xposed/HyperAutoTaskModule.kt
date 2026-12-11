@@ -7,6 +7,7 @@ import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
 import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam
+import io.github.onimaimai.hyperautotask.hook.autotask.CommandChannel
 import io.github.onimaimai.hyperautotask.hook.autotask.ExecutionTraceHook
 import io.github.onimaimai.hyperautotask.hook.autotask.TaskStateHook
 import io.github.onimaimai.hyperautotask.util.HostInfo
@@ -56,6 +57,8 @@ class HyperAutoTaskModule : IXposedHookLoadPackage {
         installWhenLoaded(
             HostInfo.LOGGER_CLASS to { cls: Class<*> -> ExecutionTraceHook.install(cls) },
             HostInfo.DB_HELPER_CLASS to { cls: Class<*> -> TaskStateHook.install(cls) },
+            // 引擎单例类加载后，开始轮询模块 App 投递的手动指令（运行 / 启用 / 停用）
+            HostInfo.ENGINE_CLASS to { cls: Class<*> -> CommandChannel.install(cls) },
         )
     }
 
