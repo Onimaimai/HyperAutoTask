@@ -493,9 +493,16 @@ object UiEnhanceHook {
     // ---------------------------------------------------------------- 本轮新增：全部启停 / 执行记录
 
     /** 从 Activity 里找到「我的任务」页：它是 ViewPager 里 tag=MineTaskFragment 的那一个。 */
+    /**
+     * 从 Activity 里找到「我的任务」页。宿主用 ActionBar 的 FragmentViewPagerMode 挂载两个 tab，
+     * 实际 tag 不是类名（实测 findFragmentByTag("MineTaskFragment") 返回 null），所以遍历已添加的 Fragment 按类型找。
+     */
     private fun mineFragmentOf(activity: android.app.Activity): Any? = runCatching {
         val fm = XposedHelpers.callMethod(activity, "getSupportFragmentManager")
-        XposedHelpers.callMethod(fm, "findFragmentByTag", "MineTaskFragment")
+        val mineClass = Class.forName(HostInfo.MINE_FRAGMENT, false, activity.classLoader)
+        @Suppress("UNCHECKED_CAST")
+        val added = XposedHelpers.callMethod(fm, "getFragments") as? List<Any?> ?: emptyList()
+        added.firstOrNull { it != null && mineClass.isInstance(it) }
     }.getOrNull()
 
     /** 全部启用 / 全部停用：作用于列表里的全部任务，调用与单个开关完全相同。 */
