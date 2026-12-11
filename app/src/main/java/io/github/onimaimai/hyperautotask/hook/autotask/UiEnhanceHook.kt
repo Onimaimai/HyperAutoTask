@@ -57,10 +57,6 @@ object UiEnhanceHook {
 
     private const val CALLBACK_CLASS = "${HostInfo.MINE_FRAGMENT}\$c"
     private const val TRACE_FILE = "hyperautotask_trace.jsonl"
-    private const val CLICK_CLASS = "${HostInfo.MINE_FRAGMENT}\$b"
-
-    /** 点击条目弹出的任务菜单项。 */
-    private val TASK_MENU_ITEMS = arrayOf("立即运行", "创建副本", "执行记录", "编辑")
 
     /** 动作行与执行记录相隔多久以内算同一次执行。 */
     private const val EXECUTE_WINDOW_MS = 10_000L
@@ -126,73 +122,7 @@ object UiEnhanceHook {
                 }
             },
         )
-        // 点击条目：先弹任务菜单，而不是直接进编辑页（长按仍走宿主的多选）
-        runCatching { Class.forName(CLICK_CLASS, false, hostLoader) }.getOrNull()?.let { clickClass ->
-            XposedBridge.hookAllMethods(
-                clickClass, "a",
-                object : XC_MethodHook() {
-                    override fun beforeHookedMethod(param: MethodHookParam) {
-                        if (param.args.size < 2) return
-                        val fragment = fragmentOf(param.thisObject, fragmentClass) ?: return
-                        val position = param.args[1] as? Int ?: return
-                        // 多选态下点击是「勾选」，交给宿主
-                        if (isSelecting(fragment)) return
-                        param.result = Unit
-                        runCatching { showTaskMenu(fragment, position) }
-                            .onFailure {
-                                XposedLog.e("task menu failed", it)
-                                toast("操作失败：${it.javaClass.simpleName}")
-                            }
-                    }
-                },
-            )
-            XposedLog.i("task click menu hook installed")
-        }
         XposedLog.i("UI enhance hooks installed (MineTaskFragment)")
-    }
-
-    private fun isSelecting(fragment: Any): Boolean =
-        runCatching { XposedHelpers.callMethod(adapterOf(fragment), "q") as? Boolean }.getOrNull() == true
-
-    /**
-     * 点击单个任务弹出的菜单。条目索引即 fragment 任务列表的下标（宿主 adapter 用 getLayoutPosition 传入）。
-     * 「编辑」走宿主原有逻辑：直接调用被拦下的原方法。
-     */
-    private fun showTaskMenu(fragment: Any, position: Int) {
-        val list = tasksOf(fragment)
-        if (position !in list.indices) return
-        val bean = list[position] ?: return
-        val activity = fragmentActivity(fragment)
-        val loader = activity.classLoader
-        val builderClass = Class.forName("miuix.appcompat.app.AlertDialog\$Builder", false, loader)
-        val listenerClass = Class.forName("android.content.DialogInterface\$OnClickListener", false, loader)
-        val builder = XposedHelpers.newInstance(builderClass, activity)
-        XposedHelpers.callMethod(builder, "setTitle", titleOf(bean))
-        val listener = java.lang.reflect.Proxy.newProxyInstance(loader, arrayOf(listenerClass)) { _, _, args ->
-            val which = args.getOrNull(1) as? Int ?: -1
-            mainHandler.post {
-                runCatching {
-                    when (which) {
-                        0 -> runOne(fragment, bean)
-                        1 -> duplicateOne(fragment, bean)
-                        2 -> showHistory(fragment, bean)
-                        3 -> openEditor(fragment, position)
-                    }
-                }.onFailure {
-                    XposedLog.e("task menu action $which failed", it)
-                    toast("操作失败：${it.javaClass.simpleName}")
-                }
-            }
-            null
-        }
-        val setter = builderClass.methods.firstOrNull {
-            it.name == "setItems" && it.parameterTypes.size == 2 &&
-                it.parameterTypes[0] == Array<CharSequence>::class.java &&
-                it.parameterTypes[1] == listenerClass
-        } ?: throw IllegalStateException("setItems(CharSequence[], OnClickListener) not found")
-        setter.invoke(builder, TASK_MENU_ITEMS.map { it as CharSequence }.toTypedArray(), listener)
-        val dialog = XposedHelpers.callMethod(builder, "create")
-        XposedHelpers.callMethod(dialog, "show")
     }
 
     // ---------------------------------------------------------------- 脚本动作 / 变量条件（由 EditorHook 在原版编辑页里调用）
@@ -270,89 +200,6 @@ object UiEnhanceHook {
     }
 
     /** 「编辑」：复现宿主点击条目的原逻辑（带 taskBean 打开 NewTaskActivity，等结果）。 */
-    private fun openEditor(fragment: Any, position: Int) {
-        val activity = fragmentActivity(fragment)
-        val loader = activity.classLoader
-        val bean = tasksOf(fragment).getOrNull(position) ?: return
-        val intent = android.content.Intent(activity, Class.forName("com.miui.autotask.activity.NewTaskActivity", false, loader))
-        intent.putExtra("taskBean", bean as java.io.Serializable)
-        // 记录正在编辑的下标，宿主 onActivityResult(211) 用它回填
-        XposedHelpers.setIntField(fragment, "i", position)
-        XposedHelpers.callMethod(activity, "startActivityForResult", intent, 211)
-    }
-
-    private fun runOne(fragment: Any, bean: Any) {
-        val uuid = uuidOf(bean)
-        if (uuid.isBlank()) return toast("该任务无法运行")
-        val dir = File(hostContext(fragment.javaClass.classLoader).filesDir, "debug_log").apply { mkdirs() }
-        runCatching { writeCommand(dir, "run", uuid) }
-            .onSuccess {
-                XposedLog.i("run command sent title=${titleOf(bean)}")
-                toast("正在运行「${titleOf(bean)}」")
-            }
-            .onFailure { XposedLog.e("send run failed", it) }
-    }
-
-    private fun duplicateOne(fragment: Any, bean: Any) {
-        val ctx = hostContext(fragment.javaClass.classLoader)
-        val copy = deepCopy(bean) ?: return toast("复制失败")
-        XposedHelpers.callMethod(copy, "F", UUID.randomUUID().toString())
-        XposedHelpers.callMethod(copy, "E", titleOf(bean) + " 副本")
-        XposedHelpers.callMethod(copy, "v", false)
-        saveTask(ctx, copy)
-        tasksOf(fragment).add(0, copy)
-        notifyListChanged(fragment)
-        toast("已创建副本（默认停用）")
-    }
-
-    fun installActivity(activityClass: Class<*>) {
-        assert(activityClass.name == HostInfo.TASK_MANAGER_ACTIVITY)
-        XposedBridge.hookAllMethods(
-            activityClass, "onCreateOptionsMenu",
-            object : XC_MethodHook() {
-                override fun afterHookedMethod(param: MethodHookParam) {
-                    val menu = param.args[0] as? Menu ?: return
-                    runCatching {
-                        menu.add(Menu.NONE, ID_ENABLE_ALL, 20, "全部启用")
-                        menu.add(Menu.NONE, ID_DISABLE_ALL, 21, "全部停用")
-                        menu.add(Menu.NONE, ID_IMPORT, 22, "导入")
-                    }.onFailure { XposedLog.e("append options menu failed", it) }
-                }
-            },
-        )
-        XposedBridge.hookAllMethods(
-            activityClass, "onOptionsItemSelected",
-            object : XC_MethodHook() {
-                override fun beforeHookedMethod(param: MethodHookParam) {
-                    val item = param.args[0] as? MenuItem ?: return
-                    val id = item.itemId
-                    if (id != ID_IMPORT && id != ID_ENABLE_ALL && id != ID_DISABLE_ALL) return
-                    param.result = true
-                    val activity = param.thisObject as? android.app.Activity ?: return
-                    runCatching {
-                        if (id == ID_IMPORT) {
-                            importFromClipboard(activity)
-                        } else {
-                            // 「我的任务」页在 ViewPager 的第 2 个位置
-                            val pager = mineFragmentOf(activity)
-                            if (pager == null) {
-                                toast("请先切到「我的任务」页")
-                            } else {
-                                setEnabledAll(pager, id == ID_ENABLE_ALL)
-                            }
-                        }
-                    }.onFailure {
-                        XposedLog.e("options action $id failed", it)
-                        toast("操作失败：${it.javaClass.simpleName}")
-                    }
-                }
-            },
-        )
-        XposedLog.i("UI enhance hooks installed (TaskManagerActivity)")
-    }
-
-    // ---------------------------------------------------------------- 页面与数据访问
-
     private fun fragmentOf(callback: Any, fragmentClass: Class<*>): Any? {
         runCatching { XposedHelpers.getObjectField(callback, "this$0") }.getOrNull()?.let { return it }
         // 兜底：遍历字段找 Fragment 类型的实例

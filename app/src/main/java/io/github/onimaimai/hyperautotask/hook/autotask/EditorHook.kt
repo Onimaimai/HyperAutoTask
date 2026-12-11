@@ -76,30 +76,6 @@ object EditorHook {
 
     private fun hookAddPage(loader: ClassLoader, className: String, method: String, isCondition: Boolean) {
         val cls = runCatching { Class.forName(className, false, loader) }.getOrNull() ?: return
-        // 验证探针：列表构建后把所有条目标题写进日志
-        XposedBridge.hookAllMethods(
-            cls, if (isCondition) "Q0" else "s1",
-            object : XC_MethodHook() {
-                override fun afterHookedMethod(param: MethodHookParam) {
-                    runCatching {
-                        val screen = XposedHelpers.callMethod(param.thisObject, "getPreferenceScreen")
-                        val titles = ArrayList<String>()
-                        fun walk(group: Any) {
-                            val n = XposedHelpers.callMethod(group, "getPreferenceCount") as? Int ?: 0
-                            for (i in 0 until n) {
-                                val p = XposedHelpers.callMethod(group, "getPreference", i)
-                                val t = XposedHelpers.callMethod(p, "getTitle")?.toString() ?: ""
-                                val cat = XposedHelpers.callMethod(p, "getKey")?.toString() ?: ""
-                                val isGroup = runCatching { XposedHelpers.callMethod(p, "getPreferenceCount"); true }.getOrDefault(false)
-                                if (isGroup) walk(p) else titles.add(t)
-                            }
-                        }
-                        walk(screen)
-                        XposedLog.i("add page list (${if (isCondition) "condition" else "result"}): $titles")
-                    }.onFailure { XposedLog.w("list probe failed: ${it.message}") }
-                }
-            },
-        )
         XposedBridge.hookAllMethods(
             cls, method,
             object : XC_MethodHook() {
