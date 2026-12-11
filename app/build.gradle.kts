@@ -115,7 +115,8 @@ dependencies {
     compileOnly(libs.xposed.api)
 
     // 宿主类的编译期桩：只参与编译，不打进 APK（见上方 hostStubJar 任务）。
-    compileOnly(hostStubJar)
+    // Provider<File> 形式：编译任务会隐式依赖 hostStubJar，且不在配置阶段 realize 任务
+    compileOnly(hostStubJar.map { it.archiveFile.get().asFile })
 
     implementation(libs.miuix.ui)
     implementation(libs.miuix.preference)
