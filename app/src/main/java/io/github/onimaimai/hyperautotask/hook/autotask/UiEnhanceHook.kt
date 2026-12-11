@@ -48,8 +48,6 @@ object UiEnhanceHook {
     private const val ID_DISABLE = 0x7e010004
     private const val ID_EXPORT = 0x7e010005
     private const val ID_IMPORT = 0x7e010006
-    private const val ID_ENABLE_ALL = 0x7e010007
-    private const val ID_DISABLE_ALL = 0x7e010008
     private const val ID_HISTORY = 0x7e010009
 
     private const val EXPORT_FORMAT = "hyperautotask"
@@ -242,36 +240,6 @@ object UiEnhanceHook {
         (bar.parent as? android.view.View)?.visibility = android.view.View.GONE
         bar.visibility = android.view.View.GONE
         XposedLog.i("split action bar hidden")
-    }
-        XposedBridge.hookAllMethods(
-            activityClass, "onOptionsItemSelected",
-            object : XC_MethodHook() {
-                override fun beforeHookedMethod(param: MethodHookParam) {
-                    val item = param.args[0] as? MenuItem ?: return
-                    val id = item.itemId
-                    if (id != ID_IMPORT && id != ID_ENABLE_ALL && id != ID_DISABLE_ALL) return
-                    param.result = true
-                    val activity = param.thisObject as? android.app.Activity ?: return
-                    runCatching {
-                        if (id == ID_IMPORT) {
-                            importFromClipboard(activity)
-                        } else {
-                            // 「我的任务」页在 ViewPager 的第 2 个位置
-                            val pager = mineFragmentOf(activity)
-                            if (pager == null) {
-                                toast("请先切到「我的任务」页")
-                            } else {
-                                setEnabledAll(pager, id == ID_ENABLE_ALL)
-                            }
-                        }
-                    }.onFailure {
-                        XposedLog.e("options action $id failed", it)
-                        toast("操作失败：${it.javaClass.simpleName}")
-                    }
-                }
-            },
-        )
-        XposedLog.i("UI enhance hooks installed (TaskManagerActivity)")
     }
 
     // ---------------------------------------------------------------- 页面与数据访问
@@ -467,30 +435,6 @@ object UiEnhanceHook {
     }
 
     // ---------------------------------------------------------------- 本轮新增：全部启停 / 执行记录
-
-    /** 从 Activity 里找到「我的任务」页：它是 ViewPager 里 tag=MineTaskFragment 的那一个。 */
-    /**
-     * 从 Activity 里找到「我的任务」页。宿主用 ActionBar 的 FragmentViewPagerMode 挂载两个 tab，
-     * 实际 tag 不是类名（实测 findFragmentByTag("MineTaskFragment") 返回 null），所以遍历已添加的 Fragment 按类型找。
-     */
-    private fun mineFragmentOf(activity: android.app.Activity): Any? = runCatching {
-        val fm = XposedHelpers.callMethod(activity, "getSupportFragmentManager")
-        val mineClass = Class.forName(HostInfo.MINE_FRAGMENT, false, activity.classLoader)
-        @Suppress("UNCHECKED_CAST")
-        val added = XposedHelpers.callMethod(fm, "getFragments") as? List<Any?> ?: emptyList()
-        added.firstOrNull { it != null && mineClass.isInstance(it) }
-    }.getOrNull()
-
-    /** 全部启用 / 全部停用：作用于列表里的全部任务，调用与单个开关完全相同。 */
-    private fun setEnabledAll(fragment: Any, enabled: Boolean) {
-        val tasks = tasksOf(fragment).filterNotNull().filter { uuidOf(it).isNotBlank() }
-        if (tasks.isEmpty()) {
-            toast("没有可操作的任务")
-            return
-        }
-        applyEnabled(fragment, tasks, enabled)
-        toast("已${if (enabled) "启用" else "停用"}全部 ${tasks.size} 个任务")
-    }
 
     private fun showHistoryForSelected(fragment: Any) {
         val tasks = selectedTasks(fragment)
