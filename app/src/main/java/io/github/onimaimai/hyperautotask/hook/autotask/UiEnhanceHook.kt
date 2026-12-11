@@ -183,9 +183,10 @@ object UiEnhanceHook {
         return XposedHelpers.callMethod(rv, "getAdapter")
     }
 
-    private fun selectedTasks(fragment: Any): List<Any> = tasksOf(fragment).filter { task ->
-        runCatching { XposedHelpers.callMethod(task, "r") as? Boolean }.getOrNull() == true
-    }
+    private fun selectedTasks(fragment: Any): List<Any> =
+        tasksOf(fragment).filterNotNull().filter { task ->
+            runCatching { XposedHelpers.callMethod(task, "r") as? Boolean }.getOrNull() == true
+        }
 
     private fun titleOf(task: Any): String =
         runCatching { XposedHelpers.callMethod(task, "m") as? String }.getOrNull() ?: "?"
