@@ -44,6 +44,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -445,27 +446,77 @@ private fun styleOf(type: String): EventStyle {
     }
 }
 
+/** 把宿主流水行拆成结构化字段。格式（安全服务 13.6.5）：
+ *  [CHECK] uuid=… class=XxxItem met=true | 条件描述 | 任务名
+ *  [EXECUTED] 动作描述
+ *  [EXECUTED] StartActivityResultItem pkg=… delay=…
+ */
+private data class ParsedEvent(val title: String, val lines: List<String>)
+
+private fun parseEvent(event: TraceStore.Event): ParsedEvent {
+    val raw = event.detail.trim()
+    val body = raw.removePrefix("[EXECUTED]").removePrefix("[CHECK]").trim()
+    if (raw.startsWith("[CHECK]") && body.contains('|')) {
+        val parts = body.split('|').map { it.trim() }
+        val head = parts.getOrNull(0).orEmpty()
+        val task = parts.lastOrNull().orEmpty()
+        val cond = parts.getOrNull(1)?.takeIf { parts.size >= 3 } ?: ""
+        val met = Regex("met=(true|false)").find(head)?.groupValues?.get(1)
+        val cls = Regex("class=(\\S+)").find(head)?.groupValues?.get(1)?.removeSuffix("Item")
+        val lines = buildList {
+            if (cond.isNotBlank()) add("条件：$cond")
+            met?.let { add("结果：" + if (it == "true") "满足" else "不满足") }
+            if (cls != null && cls != cond) add("类型：$cls")
+        }
+        return ParsedEvent(if (task.isNotBlank()) "「$task」" else "条件检查", lines)
+    }
+    if (raw.startsWith("[EXECUTED]")) {
+        val action = body.substringBefore(' ').ifBlank { body }
+        val cls = body.split(' ').firstOrNull { it.startsWith("class=") }?.removePrefix("class=")?.removeSuffix("Item")
+        val pkg = Regex("pkg=(\\S+)").find(body)?.groupValues?.get(1)
+        val extra = body.replaceFirst(action, "").replace(Regex("\\s*(class|pkg|delay|met)=\\S+"), "").trim()
+        val lines = buildList {
+            if (cls != null && cls != action) add("动作：$cls")
+            pkg?.let { add("目标：$it") }
+            if (extra.isNotBlank() && extra != action) add("详情：$extra")
+        }
+        return ParsedEvent(action.ifBlank { "执行动作" }, lines)
+    }
+    return ParsedEvent(body.substringBefore('\n').take(40), body.lines().drop(1).filter { it.isNotBlank() })
+}
+
 @Composable
 private fun EventCard(event: TraceStore.Event) {
     val style = styleOf(event.type)
+    val parsed = remember(event.detail) { parseEvent(event) }
+    val colors = MiuixTheme.colorScheme
     val timeFmt = remember { SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault()) }
-    val detail = event.detail
-        .removePrefix("[EXECUTED]")
-        .removePrefix("[CHECK]")
-        .trim()
     Card(modifier = Modifier.padding(bottom = 8.dp), insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconBox(icon = style.icon, container = style.container, content = style.content, size = 32)
             Spacer(modifier = Modifier.width(10.dp))
-            Text(text = style.label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = style.content, modifier = Modifier.weight(1f))
             Text(
-                text = timeFmt.format(Date(event.time)),
-                fontSize = MiuixTheme.textStyles.footnote1.fontSize,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                text = parsed.title,
+                fontSize = MiuixTheme.textStyles.headline1.fontSize,
+                fontWeight = FontWeight.Medium,
+                color = colors.onSurfaceContainer,
+                modifier = Modifier.weight(1f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
+            Spacer(modifier = Modifier.width(8.dp))
+            Pill(text = style.label, container = style.container, content = style.content)
         }
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(text = detail.ifBlank { "（空）" }, fontSize = MiuixTheme.textStyles.body2.fontSize, color = MiuixTheme.colorScheme.onSurface)
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = timeFmt.format(Date(event.time)),
+            fontSize = MiuixTheme.textStyles.footnote1.fontSize,
+            color = colors.onSurfaceVariantSummary,
+        )
+        for (line in parsed.lines) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(text = line, fontSize = MiuixTheme.textStyles.body2.fontSize, color = colors.onSurfaceContainerVariant)
+        }
     }
 }
 

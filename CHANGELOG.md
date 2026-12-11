@@ -2,6 +2,14 @@
 
 本文件记录每个版本的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.2.0] - 2026-12-11
+
+### Fixed
+- 模块显示「未激活」：宿主数据目录只挂在 `/data_mirror/data_ce` 下的设备读不到激活标记，改为用 root 探测真实路径。
+
+### Changed
+- 执行记录卡片改为结构化展示：任务名、条件、是否满足、动作目标，不再直接显示原始流水行。
+
 ## [1.1.0] - 2026-12-11
 
 ### Fixed
