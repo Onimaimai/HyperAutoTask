@@ -57,6 +57,9 @@ object UiEnhanceHook {
 
     private const val CALLBACK_CLASS = "${HostInfo.MINE_FRAGMENT}\$c"
     private const val TRACE_FILE = "hyperautotask_trace.jsonl"
+
+    /** 动作行与执行记录相隔多久以内算同一次执行。 */
+    private const val EXECUTE_WINDOW_MS = 10_000L
     private const val CMD_FILE = "hyperautotask_cmd.json"
 
     fun install(fragmentClass: Class<*>) {
@@ -402,7 +405,7 @@ object UiEnhanceHook {
         val ctx = hostContext(loader)
         val lines = runCatching { readRecentTrace(ctx, 400) }.getOrDefault(emptyList())
         if (lines.isEmpty()) {
-            showDialog(activity, "执行记录", "暂无记录", false)
+            showDialog(activity, "执行记录", "暂无记录")
             return
         }
         // 把每行解析成 (时间, 文本)，按时间正序
@@ -417,17 +420,29 @@ object UiEnhanceHook {
         if (uuid.isNullOrBlank()) {
             picked.addAll(rows)
         } else {
-            // 不带 uuid 的 [EXECUTED] 动作行归属到它前面最近一条带 uuid 的记录（同一次执行）
-            var owner = ""
-            for (r in rows) {
-                if (r.uuidInLine.isNotBlank()) owner = r.uuidInLine
+            // 不带 uuid 的 [EXECUTED] 动作行归属到时间上最近的一条带 uuid 记录。
+            // 引擎先执行动作、后走完 n0，所以动作行可能比同一次执行的 run 记录早几毫秒，
+            // 不能只往前找。超过这个时间差就不算同一次执行。
+            val anchorIndexes = rows.indices.filter { rows[it].uuidInLine.isNotBlank() }
+            for (i in rows.indices) {
+                val r = rows[i]
+                val owner = if (r.uuidInLine.isNotBlank()) {
+                    r.uuidInLine
+                } else {
+                    val nearest = anchorIndexes.minByOrNull { kotlin.math.abs(rows[it].t - r.t) }
+                    if (nearest != null && kotlin.math.abs(rows[nearest].t - r.t) <= EXECUTE_WINDOW_MS) {
+                        rows[nearest].uuidInLine
+                    } else {
+                        ""
+                    }
+                }
                 if (owner == uuid) picked.add(r)
             }
         }
         val shown = picked.takeLast(30)
         val body = if (shown.isEmpty()) "暂无记录" else shown.joinToString("\n\n") { prettyTraceLine(it.text, it.t) }
         val more = picked.size - shown.size
-        showDialog(activity, "执行记录「$title」" + (if (more > 0) "（最近 ${shown.size} 条，共 ${picked.size} 条）" else ""), body, false)
+        showDialog(activity, "执行记录「${title ?: "未命名任务"}」" + (if (more > 0) "（最近 ${shown.size} 条，共 ${picked.size} 条）" else ""), body)
     }
 
     /** 从后往前读最近的若干行，再按时间正序返回。 */
@@ -473,17 +488,22 @@ object UiEnhanceHook {
         return "[$timeText] $label：$text"
     }
 
-    private fun showDialog(activity: android.app.Activity, title: String, message: String, all: Boolean) {
+    private fun showDialog(activity: android.app.Activity, title: String, message: String) {
         val loader = activity.classLoader
-        val builderClass = Class.forName("miuix.appcompat.app.AlertDialog\$Builder", false, loader)
+        val builderClass = Class.forName("miuix.appcompat.app.AlertDialog$Builder", false, loader)
         val builder = XposedHelpers.newInstance(builderClass, activity)
         XposedHelpers.callMethod(builder, "setTitle", title)
         XposedHelpers.callMethod(builder, "setMessage", message)
-        val cancelClass = Class.forName("android.content.DialogInterface\$OnClickListener", false, loader)
-        XposedHelpers.callMethod(
-            builder, "setNegativeButton", "关闭",
-            java.lang.reflect.Proxy.newProxyInstance(loader, arrayOf(cancelClass)) { _, _, _ -> null },
-        )
+        XposedHelpers.callMethod(builder, "setCancelable", true)
+        val listenerClass = Class.forName("android.content.DialogInterface$OnClickListener", false, loader)
+        val listener = java.lang.reflect.Proxy.newProxyInstance(loader, arrayOf(listenerClass)) { _, _, _ -> null }
+        // 找到 (CharSequence, OnClickListener) 这个重载，避免命中 int 版本
+        val setter = builderClass.methods.firstOrNull {
+            it.name == "setNegativeButton" && it.parameterTypes.size == 2 &&
+                CharSequence::class.java.isAssignableFrom(it.parameterTypes[0]) &&
+                it.parameterTypes[1] == listenerClass
+        } ?: throw IllegalStateException("setNegativeButton(CharSequence, OnClickListener) not found")
+        setter.invoke(builder, "关闭", listener)
         XposedHelpers.callMethod(builder, "show")
     }
 
