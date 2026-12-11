@@ -187,9 +187,10 @@ object UiEnhanceHook {
         }
         val setter = builderClass.methods.firstOrNull {
             it.name == "setItems" && it.parameterTypes.size == 2 &&
-                it.parameterTypes[0] == Array<String>::class.java
-        } ?: throw IllegalStateException("setItems(String[], OnClickListener) not found")
-        setter.invoke(builder, TASK_MENU_ITEMS, listener)
+                it.parameterTypes[0] == Array<CharSequence>::class.java &&
+                it.parameterTypes[1] == listenerClass
+        } ?: throw IllegalStateException("setItems(CharSequence[], OnClickListener) not found")
+        setter.invoke(builder, TASK_MENU_ITEMS.map { it as CharSequence }.toTypedArray(), listener)
         XposedHelpers.callMethod(builder, "show")
     }
 
