@@ -99,4 +99,47 @@ public final class ScriptSupport {
     private static volatile Context lastCtx;
 
     public static void bind(Context ctx) { lastCtx = ctx.getApplicationContext(); }
+
+    /** 缓存的图标资源 id；0 表示还没解析出来。 */
+    private static volatile int iconId = -1;
+
+    /**
+     * 宿主自己的 TaskItem 图标资源 id。
+     *
+     * 为什么必须有：宿主的 AddConditionFragment.Q0 / AddResultFragment.s1 会拿每个 TaskItem 的
+     * c()/i() 去 Preference#setIcon(int)，androidx 的 setIcon 直接 mContext.getDrawable(id)，
+     * id 为 0 会抛 Resources$NotFoundException，把整个「添加条件 / 添加结果」页面打崩。
+     * 所以这里必须返回宿主资源表里真实存在的 drawable。
+     *
+     * 解析顺序：h2.n(key) 的 default 图标 → 宿主 FlashlightResultItem.c() → framework 的 ic_menu_manage。
+     */
+    public static int hostIcon() {
+        int cached = iconId;
+        if (cached >= 0) return cached;
+        int id = 0;
+        try {
+            Class<?> h2 = Class.forName("m6.h2");
+            id = ((Integer) h2.getMethod("n", String.class).invoke(null, "key_hat_script_item")).intValue();
+        } catch (Throwable ignored) {
+        }
+        if (id == 0) {
+            try {
+                Class<?> cls = Class.forName("com.miui.autotask.taskitem.FlashlightResultItem");
+                Object item = cls.getDeclaredConstructor().newInstance();
+                id = ((Integer) cls.getMethod("c").invoke(item)).intValue();
+            } catch (Throwable ignored) {
+            }
+        }
+        if (id == 0) {
+            try {
+                Context ctx = lastCtx;
+                if (ctx != null) id = ctx.getResources().getIdentifier("ic_menu_manage", "drawable", "android");
+            } catch (Throwable ignored) {
+            }
+        }
+        if (id == 0) return 0;
+        iconId = id;
+        android.util.Log.i("HyperAutoTask", "host icon resolved: 0x" + Integer.toHexString(id));
+        return id;
+    }
 }

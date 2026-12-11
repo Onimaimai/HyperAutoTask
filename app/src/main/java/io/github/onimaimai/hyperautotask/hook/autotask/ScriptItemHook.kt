@@ -67,16 +67,17 @@ object ScriptItemHook {
     }
 
     /** UI 侧新建脚本动作实例（用宿主 loader 树里的类），返回 Any 以免模块侧类型泄漏。 */
-    fun newResult(cmd: String, label: String): Any {
-        val cls = resultClass ?: throw IllegalStateException("script items not loaded")
+    /** 未加载成功时返回 null，绝不抛异常：调用点都在宿主的 UI 构建路径上，抛出去就是整页闪退。 */
+    fun newResult(cmd: String, label: String): Any? {
+        val cls = resultClass ?: return null
         val obj = cls.getDeclaredConstructor().newInstance()
         cls.getMethod("setCmd", String::class.java).invoke(obj, cmd)
         setLabel(cls, obj, label)
         return obj
     }
 
-    fun newCondition(expr: String, label: String): Any {
-        val cls = conditionClass ?: throw IllegalStateException("script items not loaded")
+    fun newCondition(expr: String, label: String): Any? {
+        val cls = conditionClass ?: return null
         val obj = cls.getDeclaredConstructor().newInstance()
         cls.getMethod("setExpr", String::class.java).invoke(obj, expr)
         setLabel(cls, obj, label)

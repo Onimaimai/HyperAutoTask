@@ -2,6 +2,16 @@
 
 本文件记录每个版本的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.5.1] - 2026-12-11
+
+### Fixed
+- **「添加条件 / 添加结果」页面点了就闪退**：模块的脚本项 `b()/c()/i()` 返回了 0，宿主 `AddConditionFragment.Q0` / `AddResultFragment.s1` 把它交给 `Preference#setIcon(int)`，androidx 直接 `getDrawable(0)` 抛 `Resources$NotFoundException`，整个页面连同安全服务进程一起崩掉（系统 crash 日志可见）。现在图标 id 运行时从宿主资源表解析，并额外挂了 `setIcon(int)` 保命钩子，任何来源的 0 都不再让页面崩。
+- 脚本项类没加载成功时不再把自己的 key 塞进添加列表，避免造不出实例导致空指针。
+- 两个添加页各自触发一次 hook 安装，导致点击条目弹两次输入框：改为按「类#方法」去重。
+
+### Changed
+- 脚本动作 / 变量条件不再受 `unableKeyList` 限制，同一个任务里可以放多条。
+
 ## [1.5.0] - 2026-12-11
 
 ### Added

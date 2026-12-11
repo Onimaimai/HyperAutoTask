@@ -37,36 +37,101 @@ object EditorHook {
 
     /** h2 的分类 map 与实例工厂。 */
     fun installCatalog(h2: Class<*>) {
-        hookCategoryMap(h2, "A", ScriptItemHook.RESULT_KEY, RESULT_CATEGORY)
-        hookCategoryMap(h2, "j", ScriptItemHook.CONDITION_KEY, CONDITION_CATEGORY)
+        hookCategoryMap(h2, "A", ScriptItemHook.RESULT_KEY, RESULT_CATEGORY) {
+            ScriptItemHook.resultClass != null
+        }
+        hookCategoryMap(h2, "j", ScriptItemHook.CONDITION_KEY, CONDITION_CATEGORY) {
+            ScriptItemHook.conditionClass != null
+        }
         XposedBridge.hookAllMethods(
             h2, "B",
             object : XC_MethodHook() {
                 override fun beforeHookedMethod(param: MethodHookParam) {
-                    param.result = when (param.args.getOrNull(0)) {
-                        ScriptItemHook.RESULT_KEY -> ScriptItemHook.newResult("", "")
-                        ScriptItemHook.CONDITION_KEY -> ScriptItemHook.newCondition("", "")
-                        else -> return
-                    }
+                    val item = runCatching {
+                        when (param.args.getOrNull(0)) {
+                            ScriptItemHook.RESULT_KEY -> ScriptItemHook.newResult("", "")
+                            ScriptItemHook.CONDITION_KEY -> ScriptItemHook.newCondition("", "")
+                            else -> null
+                        }
+                    }.getOrNull()
+                    if (item != null) param.result = item
                 }
             },
         )
+        installIconGuard(h2.classLoader)
+        installKeyFreeList(h2)
         XposedLog.i("editor hooks installed (h2.A/j/B)")
     }
 
-    @Suppress("UNCHECKED_CAST")
-    private fun hookCategoryMap(h2: Class<*>, method: String, key: String, category: String) {
+    /**
+     * 宿主的 h2.K(list) 把「任务里已经用过的 key」展开成 unableKeyList，添加页据此把条目置灰。
+     * 脚本动作 / 变量条件本来就允许放多条，这里把自己的 key 摘掉，避免加过一条以后就再也加不了。
+     */
+    private fun installKeyFreeList(h2: Class<*>) {
+        val ours = setOf(ScriptItemHook.RESULT_KEY, ScriptItemHook.CONDITION_KEY)
+        XposedBridge.hookAllMethods(
+            h2, "K",
+            object : XC_MethodHook() {
+                @Suppress("UNCHECKED_CAST")
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    val list = param.result as? MutableList<Any?> ?: return
+                    runCatching { list.removeAll(ours) }
+                }
+            },
+        )
+    }
+
+    /**
+     * 保命钩子：宿主用 androidx Preference#setIcon(int)，该实现直接 getDrawable(id)，
+     * 传 0 会抛 Resources$NotFoundException 把「添加条件 / 添加结果」页面整页打崩。
+     * 任何来源的 0（模块自己的、宿主老版本自带的）都在这里拦掉，不要再让页面闪退。
+     */
+    private fun installIconGuard(loader: ClassLoader) {
+        val cls = runCatching { Class.forName("androidx.preference.Preference", false, loader) }.getOrNull()
+            ?: return XposedLog.w("androidx.preference.Preference not found, icon guard skipped")
+        var patched = 0
+        for (m in cls.declaredMethods) {
+            if (m.name != "setIcon" || m.parameterTypes.size != 1) continue
+            if (m.parameterTypes[0] != Int::class.javaPrimitiveType) continue
+            XposedBridge.hookMethod(
+                m,
+                object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        if ((param.args.getOrNull(0) as? Int) == 0) param.result = null
+                    }
+                },
+            )
+            patched++
+        }
+        XposedLog.i("icon guard installed on $patched setIcon(int)")
+    }
+
+    private fun hookCategoryMap(
+        h2: Class<*>,
+        method: String,
+        key: String,
+        category: String,
+        ready: () -> Boolean,
+    ) {
         XposedBridge.hookAllMethods(
             h2, method,
             object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
+                    // 脚本项类没加载成功时绝不能把 key 塞进列表：宿主的 h2.B 造不出实例会空指针，
+                    // 整个添加页一样会崩。宁可这一版没有入口，也不能崩页面。
+                    if (!ready()) return
+                    @Suppress("UNCHECKED_CAST")
                     val map = param.result as? Map<String, MutableList<String>> ?: return
                     val list = map[category] ?: return
-                    if (!list.contains(key)) list.add(key)
+                    runCatching { if (!list.contains(key)) list.add(key) }
+                        .onFailure { XposedLog.w("append $key to $category failed: ${it.javaClass.simpleName}") }
                 }
             },
         )
     }
+
+    /** 已经挂过 hook 的「类#方法」，防止两个添加页各自触发一次时重复叠加钩子（会弹两次输入框）。 */
+    private val hookedPages = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     /** 添加页点击：条件 n1(item)、结果 r2(item)。 */
     fun installAddPages(loader: ClassLoader) {
@@ -75,7 +140,10 @@ object EditorHook {
     }
 
     private fun hookAddPage(loader: ClassLoader, className: String, method: String, isCondition: Boolean) {
-        val cls = runCatching { Class.forName(className, false, loader) }.getOrNull() ?: return
+        if (!hookedPages.add("$className#$method")) return
+        val cls = runCatching { Class.forName(className, false, loader) }
+            .onFailure { hookedPages.remove("$className#$method") }
+            .getOrNull() ?: return
         XposedBridge.hookAllMethods(
             cls, method,
             object : XC_MethodHook() {

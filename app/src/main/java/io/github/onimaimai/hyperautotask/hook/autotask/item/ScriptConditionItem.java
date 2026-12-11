@@ -21,9 +21,9 @@ public class ScriptConditionItem extends TaskItem {
     public String getExpr() { return expr; }
     public void setExpr(String e) { expr = e; }
 
-    @Override public int b() { return 0; }
-    @Override public int c() { return 0; }
-    @Override public int i() { return 0; }
+    @Override public int b() { return ScriptSupport.hostIcon(); }
+    @Override public int c() { return ScriptSupport.hostIcon(); }
+    @Override public int i() { return ScriptSupport.hostIcon(); }
     @Override public String e() { return "key_hat_script_condition_item"; }
     @Override public boolean l() { return true; }
 
