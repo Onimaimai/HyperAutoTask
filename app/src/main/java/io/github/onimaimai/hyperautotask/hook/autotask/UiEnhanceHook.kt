@@ -490,12 +490,12 @@ object UiEnhanceHook {
 
     private fun showDialog(activity: android.app.Activity, title: String, message: String) {
         val loader = activity.classLoader
-        val builderClass = Class.forName("miuix.appcompat.app.AlertDialog$Builder", false, loader)
+        val builderClass = Class.forName("miuix.appcompat.app.AlertDialog\$Builder", false, loader)
         val builder = XposedHelpers.newInstance(builderClass, activity)
         XposedHelpers.callMethod(builder, "setTitle", title)
         XposedHelpers.callMethod(builder, "setMessage", message)
         XposedHelpers.callMethod(builder, "setCancelable", true)
-        val listenerClass = Class.forName("android.content.DialogInterface$OnClickListener", false, loader)
+        val listenerClass = Class.forName("android.content.DialogInterface\$OnClickListener", false, loader)
         val listener = java.lang.reflect.Proxy.newProxyInstance(loader, arrayOf(listenerClass)) { _, _, _ -> null }
         // 找到 (CharSequence, OnClickListener) 这个重载，避免命中 int 版本
         val setter = builderClass.methods.firstOrNull {
