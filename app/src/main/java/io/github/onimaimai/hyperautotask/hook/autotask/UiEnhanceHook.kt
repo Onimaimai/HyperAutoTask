@@ -195,7 +195,6 @@ object UiEnhanceHook {
         setter.invoke(builder, TASK_MENU_ITEMS.map { it as CharSequence }.toTypedArray(), listener)
         val dialog = XposedHelpers.callMethod(builder, "create")
         XposedHelpers.callMethod(dialog, "show")
-        dialog.dumpTree("task menu")
     }
 
     // ---------------------------------------------------------------- 脚本动作 / 变量条件
@@ -221,7 +220,12 @@ object UiEnhanceHook {
             (XposedHelpers.callStaticMethod(sup, "allVars") as? Map<String, String>).orEmpty()
         }.getOrDefault(emptyMap())
         val help = buildString {
-            append(if (isResult) "每行一条指令：\n" else "比较变量：<名> <eq|ne|gt|ge|lt|le> <值>\n")
+            if (isResult) {
+                append("每行一条指令：\\n")
+            } else {
+                append("比较变量：<名> <eq|ne|gt|ge|lt|le> <值>\\n")
+                append("变量条件只做闸门，需与至少一个原生条件（时间、Wi‑Fi 等）搭配才会触发。\\n")
+            }
             if (vars.isNotEmpty()) {
                 append("\n当前变量：")
                 append(vars.entries.joinToString("  ") { "${it.key}=${it.value}" })
@@ -278,26 +282,6 @@ object UiEnhanceHook {
         XposedHelpers.callMethod(builder, "show")
     }
 
-    /** 调试：把对话框里所有带文字的控件及其屏幕坐标写进模块日志，便于无帧时核对布局。 */
-    private fun Any.dumpTree(tag: String) {
-        mainHandler.postDelayed({
-            runCatching {
-                val root = XposedHelpers.callMethod(this, "getWindow")?.let { XposedHelpers.callMethod(it, "getDecorView") } as? android.view.View
-                    ?: return@postDelayed
-                val out = StringBuilder("$tag:")
-                fun walk(v: android.view.View) {
-                    if (v is android.widget.TextView && v.text.isNotBlank()) {
-                        val loc = IntArray(2); v.getLocationOnScreen(loc)
-                        out.append(" [${v.text}]=(${loc[0] + v.width / 2},${loc[1] + v.height / 2})")
-                    }
-                    if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
-                }
-                walk(root)
-                XposedLog.i(out.toString())
-            }.onFailure { XposedLog.w("dumpTree failed: ${it.message}") }
-        }, 600L)
-    }
-
     /** 「编辑」：复现宿主点击条目的原逻辑（带 taskBean 打开 NewTaskActivity，等结果）。 */
     private fun openEditor(fragment: Any, position: Int) {
         val activity = fragmentActivity(fragment)
@@ -345,12 +329,6 @@ object UiEnhanceHook {
                         menu.add(Menu.NONE, ID_ENABLE_ALL, 20, "全部启用")
                         menu.add(Menu.NONE, ID_DISABLE_ALL, 21, "全部停用")
                         menu.add(Menu.NONE, ID_IMPORT, 22, "导入")
-                        // 调试：确认菜单项加到了哪个 Menu 对象里，以及它们是否会被显示
-                        val dump = (0 until menu.size()).joinToString(" ") { i ->
-                            val mi = menu.getItem(i)
-                            "${i}:${mi.title}(0x${Integer.toHexString(mi.itemId)},${if (mi.isVisible) "vis" else "hid"},${if (mi.isActionViewExpanded) "exp" else "-"})"
-                        }
-                        XposedLog.i("options menu now: $dump")
                     }.onFailure { XposedLog.e("append options menu failed", it) }
                 }
             },
