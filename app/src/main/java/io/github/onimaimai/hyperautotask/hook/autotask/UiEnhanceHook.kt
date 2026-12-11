@@ -191,7 +191,29 @@ object UiEnhanceHook {
                 it.parameterTypes[1] == listenerClass
         } ?: throw IllegalStateException("setItems(CharSequence[], OnClickListener) not found")
         setter.invoke(builder, TASK_MENU_ITEMS.map { it as CharSequence }.toTypedArray(), listener)
-        XposedHelpers.callMethod(builder, "show")
+        val dialog = XposedHelpers.callMethod(builder, "create")
+        XposedHelpers.callMethod(dialog, "show")
+        dialog.dumpTree("task menu")
+    }
+
+    /** 调试：把对话框里所有带文字的控件及其屏幕坐标写进模块日志，便于无帧时核对布局。 */
+    private fun Any.dumpTree(tag: String) {
+        mainHandler.postDelayed({
+            runCatching {
+                val root = XposedHelpers.callMethod(this, "getWindow")?.let { XposedHelpers.callMethod(it, "getDecorView") } as? android.view.View
+                    ?: return@postDelayed
+                val out = StringBuilder("$tag:")
+                fun walk(v: android.view.View) {
+                    if (v is android.widget.TextView && v.text.isNotBlank()) {
+                        val loc = IntArray(2); v.getLocationOnScreen(loc)
+                        out.append(" [${v.text}]=(${loc[0] + v.width / 2},${loc[1] + v.height / 2})")
+                    }
+                    if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+                }
+                walk(root)
+                XposedLog.i(out.toString())
+            }.onFailure { XposedLog.w("dumpTree failed: ${it.message}") }
+        }, 600L)
     }
 
     /** 「编辑」：复现宿主点击条目的原逻辑（带 taskBean 打开 NewTaskActivity，等结果）。 */
